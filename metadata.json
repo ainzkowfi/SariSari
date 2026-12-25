@@ -1,0 +1,6 @@
+{
+  "name": "Sari-Sari",
+  "description": "Offline-first sari-sari store POS with barcode scanner for purchasing and restocking, inventory, returns/BO tracking, and sales insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

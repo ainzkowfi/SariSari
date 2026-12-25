@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Storefront awning -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,34 L77,34 C79.2,34 81,35.6 81.4,37.8 L83,46 C83.4,48.6 81.4,51 78.8,51 C76.6,51 74.8,49.4 74.5,47.3 C74.1,49.4 72.3,51 70.1,51 C67.8,51 65.9,49.3 65.7,47 C65.5,49.3 63.6,51 61.3,51 C59,51 57.1,49.3 56.9,47 C56.7,49.3 54.8,51 52.5,51 C50.2,51 48.3,49.3 48.1,47 C47.9,49.3 46,51 43.7,51 C41.4,51 39.5,49.4 39.2,47.3 C38.9,49.4 37.1,51 34.9,51 C32.3,51 30.3,48.6 30.7,46 L32.3,37.8 C32.7,35.6 34.5,34 36.7,34 Z" />
+    <!-- Storefront base -->
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M35,54 L73,54 L73,73 C73,75.2 71.2,77 69,77 L39,77 C36.8,77 35,75.2 35,73 Z" />
+    <!-- Serving window cutout painted in teal -->
+    <path
+        android:fillColor="#0A7E6E"
+        android:pathData="M41,59 L67,59 C68.1,59 69,59.9 69,61 L69,69 C69,70.1 68.1,71 67,71 L41,71 C39.9,71 39,70.1 39,69 L39,61 C39,59.9 39.9,59 41,59 Z" />
+    <!-- Minimal barcode bars inside window -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,62 L46,62 L46,68 L44,68 Z M48.5,62 L51.5,62 L51.5,68 L48.5,68 Z M54,62 L55.5,62 L55.5,68 L54,68 Z M58,62 L60,62 L60,68 L58,68 Z M62.5,62 L64,62 L64,68 L62.5,68 Z" />
+</vector>

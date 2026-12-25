@@ -1,0 +1,231 @@
+package com.example.sarisari.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.StoreTheme
+
+data class SpeedDialAction(
+    val label: String,
+    val icon: ImageVector,
+    val iconTint: Color,
+    val iconContainerColor: Color,
+    val testTag: String,
+    val contentDescription: String = label,
+    val onClick: () -> Unit
+)
+
+/**
+ * Full-screen dimmed scrim + polished Speed Dial FAB overlay.
+ *
+ * Uses per-item graphicsLayer animations (no clipped AnimatedVisibility wrapper)
+ * so elevation shadows never clip into hard rectangles during enter/exit transitions.
+ * Icon badges align center-to-center above the main 56.dp FAB.
+ */
+@Composable
+fun SpeedDialOverlay(
+    expanded: Boolean,
+    actions: List<SpeedDialAction>,
+    mainFabTestTag: String,
+    mainFabContentDescription: String,
+    bottomInset: Dp,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(enabled = expanded) {
+        onExpandedChange(false)
+    }
+
+    val transition = updateTransition(targetState = expanded, label = "speedDialTransition")
+    val scrimProgress by transition.animateFloat(
+        transitionSpec = { tween(durationMillis = 200) },
+        label = "scrimProgress"
+    ) { isOpen -> if (isOpen) 1f else 0f }
+
+    val fabRotation by transition.animateFloat(
+        transitionSpec = {
+            spring(dampingRatio = 0.68f, stiffness = 420f)
+        },
+        label = "fabRotation"
+    ) { isOpen -> if (isOpen) 45f else 0f }
+
+    val density = LocalDensity.current
+    val slideOffsetPx = remember(density) { with(density) { 18.dp.toPx() } }
+    val showMenuLayer = expanded || scrimProgress > 0.01f
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Full-screen dimmed backdrop; tapping outside dismisses the menu
+        if (showMenuLayer) {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = scrimProgress }
+                    .background(Color(0xFF161513).copy(alpha = 0.42f))
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null
+                    ) { onExpandedChange(false) }
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = bottomInset)
+        ) {
+            if (showMenuLayer) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
+                    actions.forEachIndexed { index, action ->
+                        // Bottom-most action (closest to the FAB) reveals first
+                        val reverseIndex = actions.lastIndex - index
+                        val itemProgress by transition.animateFloat(
+                            transitionSpec = {
+                                if (targetState) {
+                                    spring(
+                                        dampingRatio = 0.72f,
+                                        stiffness = 460f - (reverseIndex * 45f)
+                                    )
+                                } else {
+                                    tween(durationMillis = 120 + reverseIndex * 20)
+                                }
+                            },
+                            label = "dialItem_$index"
+                        ) { isOpen -> if (isOpen) 1f else 0f }
+
+                        SpeedDialActionRow(
+                            action = action,
+                            progress = itemProgress,
+                            slideOffsetPx = slideOffsetPx,
+                            onClick = {
+                                onExpandedChange(false)
+                                action.onClick()
+                            }
+                        )
+                    }
+                }
+            }
+
+            FloatingActionButton(
+                onClick = { onExpandedChange(!expanded) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(18.dp),
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 4.dp,
+                    pressedElevation = 6.dp
+                ),
+                modifier = Modifier
+                    .size(56.dp)
+                    .testTag(mainFabTestTag)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = if (expanded) "Close actions" else mainFabContentDescription,
+                    modifier = Modifier.graphicsLayer { rotationZ = fabRotation }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedDialActionRow(
+    action: SpeedDialAction,
+    progress: Float,
+    slideOffsetPx: Float,
+    onClick: () -> Unit
+) {
+    val clampedAlpha = progress.coerceIn(0f, 1f)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .graphicsLayer {
+                alpha = clampedAlpha
+                translationY = (1f - progress) * slideOffsetPx
+                val s = 0.92f + 0.08f * progress
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(1f, 0.5f)
+            }
+            .height(52.dp)
+            .testTag(action.testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            // End padding of 10.dp places the 36.dp icon badge center at 28.dp, matching the 56.dp FAB center
+            modifier = Modifier.padding(start = 18.dp, end = 10.dp)
+        ) {
+            Text(
+                text = action.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.width(12.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(
+                        color = action.iconContainerColor,
+                        shape = RoundedCornerShape(11.dp)
+                    )
+            ) {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = action.contentDescription,
+                    tint = action.iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
