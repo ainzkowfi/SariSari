@@ -79,7 +79,7 @@ fun RestockItemSheet(
         ) {
             Text(text = "Restock Item", style = MaterialTheme.typography.titleLarge)
             Text(
-                text = "${product.name} · Currently ${product.stockQty} ${product.unitType}",
+                text = "${product.name} · Currently ${product.stockQty} pcs",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -88,7 +88,7 @@ fun RestockItemSheet(
                 FilterChip(
                     selected = !usePackMode,
                     onClick = { usePackMode = false },
-                    label = { Text("By ${product.unitType}") }
+                    label = { Text("By Pieces") }
                 )
                 FilterChip(
                     selected = usePackMode,
@@ -114,7 +114,7 @@ fun RestockItemSheet(
                     OutlinedTextField(
                         value = unitsPerPackText,
                         onValueChange = { unitsPerPackText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("${product.unitType}/pack") },
+                        label = { Text("Pcs/pack") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -150,7 +150,7 @@ fun RestockItemSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "+$totalPiecesAdded ${product.unitType}",
+                            text = "+$totalPiecesAdded pcs",
                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary
                         )

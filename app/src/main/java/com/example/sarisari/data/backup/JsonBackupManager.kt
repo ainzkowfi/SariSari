@@ -39,7 +39,7 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val returns = db.returnDao().getAllSnapshot()
 
         val root = JSONObject().apply {
-            put("version", 5)
+            put("version", 6)
             put("exportedAt", System.currentTimeMillis())
             put("products", JSONArray().apply {
                 products.forEach { p ->
@@ -48,7 +48,6 @@ class JsonBackupManager(private val db: StoreDatabase) {
                         put("name", p.name)
                         put("barcode", p.barcode ?: JSONObject.NULL)
                         put("category", p.category)
-                        put("unitType", p.unitType)
                         put("unitsPerPack", p.unitsPerPack)
                         put("costPriceCents", p.costPriceCents)
                         put("sellingPriceCents", p.sellingPriceCents)
@@ -158,7 +157,6 @@ class JsonBackupManager(private val db: StoreDatabase) {
                     name = o.getString("name"),
                     barcode = o.optStringOrNull("barcode"),
                     category = o.optString("category", "General"),
-                    unitType = o.optString("unitType", "pcs"),
                     unitsPerPack = o.optInt("unitsPerPack", 1),
                     costPriceCents = o.getLong("costPriceCents"),
                     sellingPriceCents = o.getLong("sellingPriceCents"),

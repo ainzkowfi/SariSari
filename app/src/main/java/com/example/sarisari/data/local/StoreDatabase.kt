@@ -30,7 +30,7 @@ import com.example.sarisari.data.local.entity.UtangPaymentEntity
         RestockLogEntity::class,
         ReturnLogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(StoreConverters::class)
@@ -82,6 +82,42 @@ abstract class StoreDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS products_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        barcode TEXT,
+                        category TEXT NOT NULL,
+                        unitsPerPack INTEGER NOT NULL,
+                        costPriceCents INTEGER NOT NULL,
+                        sellingPriceCents INTEGER NOT NULL,
+                        stockQty INTEGER NOT NULL,
+                        reorderThreshold INTEGER NOT NULL,
+                        isFavorite INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO products_new (
+                        id, name, barcode, category, unitsPerPack,
+                        costPriceCents, sellingPriceCents, stockQty, reorderThreshold, isFavorite
+                    )
+                    SELECT
+                        id, name, barcode, category, unitsPerPack,
+                        costPriceCents, sellingPriceCents, stockQty, reorderThreshold, isFavorite
+                    FROM products
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE products")
+                db.execSQL("ALTER TABLE products_new RENAME TO products")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_products_barcode ON products (barcode)")
+            }
+        }
+
         fun getInstance(context: Context): StoreDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -89,7 +125,7 @@ abstract class StoreDatabase : RoomDatabase() {
                     StoreDatabase::class.java,
                     "sarisari_store.db"
                 )
-                    .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

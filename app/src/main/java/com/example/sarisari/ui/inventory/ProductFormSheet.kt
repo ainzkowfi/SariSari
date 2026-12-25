@@ -23,7 +23,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +61,6 @@ fun ProductFormSheet(
         name: String,
         barcode: String?,
         category: String,
-        unitType: String,
         unitsPerPack: Int,
         costPriceCents: Long,
         sellingPriceCents: Long,
@@ -79,7 +77,6 @@ fun ProductFormSheet(
         mutableStateOf(prefillBarcode ?: existing?.barcode ?: "")
     }
     var category by remember(existing) { mutableStateOf(existing?.category ?: "General") }
-    var unitType by remember(existing) { mutableStateOf(existing?.unitType ?: "pcs") }
     var unitsPerPack by remember(existing) { mutableStateOf((existing?.unitsPerPack ?: 1).toString()) }
     var costText by remember(existing) {
         mutableStateOf(
@@ -99,8 +96,6 @@ fun ProductFormSheet(
     val priceCents = parsePesoToCents(priceText) ?: 0L
     val profitCents = priceCents - costCents
     val canSave = name.isNotBlank() && priceCents > 0L
-
-    val unitPresets = listOf("pcs", "sachet", "pack", "bottle")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -224,7 +219,7 @@ fun ProductFormSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Profit per $unitType",
+                            text = "Profit per piece",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -288,7 +283,7 @@ fun ProductFormSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "${existing.stockQty} ${existing.unitType} · Use Restock",
+                                text = "${existing.stockQty} pcs · Use Restock",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -304,24 +299,6 @@ fun ProductFormSheet(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("product_reorder_input")
-                    )
-                }
-            }
-
-            Text(
-                text = "Unit Type",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                unitPresets.forEach { preset ->
-                    FilterChip(
-                        selected = unitType == preset,
-                        onClick = { unitType = preset },
-                        label = { Text(preset) }
                     )
                 }
             }
@@ -402,7 +379,6 @@ fun ProductFormSheet(
                                 name.trim(),
                                 barcode.trim().takeIf { it.isNotEmpty() },
                                 category.trim().ifEmpty { "General" },
-                                unitType.trim().ifEmpty { "pcs" },
                                 unitsPerPack.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                 costCents,
                                 priceCents,
@@ -428,7 +404,6 @@ fun ProductFormSheet(
                             name.trim(),
                             barcode.trim().takeIf { it.isNotEmpty() },
                             category.trim().ifEmpty { "General" },
-                            unitType.trim().ifEmpty { "pcs" },
                             unitsPerPack.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                             costCents,
                             priceCents,

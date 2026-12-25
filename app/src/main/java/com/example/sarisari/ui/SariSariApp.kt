@@ -629,13 +629,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
     if (showAddProductSheet) {
         ProductFormSheet(
             onDismiss = { showAddProductSheet = false },
-            onSave = { name, barcode, category, unitType, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
                 viewModel.saveProduct(
                     existing = null,
                     name = name,
                     barcode = barcode,
                     category = category,
-                    unitType = unitType,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,
@@ -657,13 +656,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
                     editingProduct = null
                 }
             },
-            onSave = { name, barcode, category, unitType, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
                 viewModel.saveProduct(
                     existing = prod,
                     name = name,
                     barcode = barcode,
                     category = category,
-                    unitType = unitType,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,
@@ -682,13 +680,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
             prefillBarcode = code,
             isUnknownBarcodeMode = true,
             onDismiss = { viewModel.dismissUnknownBarcode() },
-            onSave = { name, barcode, category, unitType, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
                 viewModel.saveProduct(
                     existing = null,
                     name = name,
                     barcode = barcode,
                     category = category,
-                    unitType = unitType,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,

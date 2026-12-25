@@ -17,7 +17,6 @@ data class ProductEntity(
     val name: String,
     val barcode: String? = null,      // null for tingi / ice / eggs
     val category: String = "General",
-    val unitType: String = "pcs",     // pcs, sachet, pack, bottle
     val unitsPerPack: Int = 1,        // e.g. 30 for egg tray, 12 for dozen
     val costPriceCents: Long,         // puhunan per sellable unit
     val sellingPriceCents: Long,      // retail price per sellable unit

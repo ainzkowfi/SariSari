@@ -469,7 +469,7 @@ private fun StreamlinedStockCard(
                             modifier = Modifier.alignByBaseline()
                         )
                         Text(
-                            text = "${product.unitType} left",
+                            text = "pcs left",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.alignByBaseline()

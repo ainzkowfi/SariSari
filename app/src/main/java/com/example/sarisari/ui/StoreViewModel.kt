@@ -551,7 +551,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         name: String,
         barcode: String?,
         category: String,
-        unitType: String,
         unitsPerPack: Int,
         costPriceCents: Long,
         sellingPriceCents: Long,
@@ -569,7 +568,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         name = name.trim(),
                         barcode = cleanedBarcode,
                         category = category.trim().ifEmpty { "General" },
-                        unitType = unitType.trim().ifEmpty { "pcs" },
                         unitsPerPack = unitsPerPack.coerceAtLeast(1),
                         costPriceCents = costPriceCents,
                         sellingPriceCents = sellingPriceCents,
@@ -590,7 +588,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         name = name.trim(),
                         barcode = cleanedBarcode,
                         category = category.trim().ifEmpty { "General" },
-                        unitType = unitType.trim().ifEmpty { "pcs" },
                         unitsPerPack = unitsPerPack.coerceAtLeast(1),
                         costPriceCents = costPriceCents,
                         sellingPriceCents = sellingPriceCents,
@@ -642,7 +639,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     totalCostCents = totalCostCents,
                     supplierNote = note
                 )
-                _toastMessage.tryEmit("Restocked +$qtyAdded ${product.unitType} of ${product.name}")
+                _toastMessage.tryEmit("Restocked +$qtyAdded pcs of ${product.name}")
             } catch (e: Exception) {
                 _toastMessage.tryEmit("Could not save restock")
             }
