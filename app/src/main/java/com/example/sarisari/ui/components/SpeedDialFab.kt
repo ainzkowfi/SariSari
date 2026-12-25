@@ -1,10 +1,15 @@
 package com.example.sarisari.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,9 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,11 +58,8 @@ data class SpeedDialAction(
 )
 
 /**
- * Full-screen dimmed scrim + polished Speed Dial FAB overlay.
- *
- * Uses per-item graphicsLayer animations (no clipped AnimatedVisibility wrapper)
- * so elevation shadows never clip into hard rectangles during enter/exit transitions.
- * Icon badges align center-to-center above the main 56.dp FAB.
+ * Full-screen dimmed scrim + polished expandable actions menu anchored above the
+ * primary Scan FAB. Uses a MoreHoriz icon (morphing to Close) instead of +.
  */
 @Composable
 fun SpeedDialOverlay(
@@ -67,6 +68,7 @@ fun SpeedDialOverlay(
     mainFabTestTag: String,
     mainFabContentDescription: String,
     bottomInset: Dp,
+    endPadding: Dp = 24.dp,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -79,13 +81,6 @@ fun SpeedDialOverlay(
         transitionSpec = { tween(durationMillis = 200) },
         label = "scrimProgress"
     ) { isOpen -> if (isOpen) 1f else 0f }
-
-    val fabRotation by transition.animateFloat(
-        transitionSpec = {
-            spring(dampingRatio = 0.68f, stiffness = 420f)
-        },
-        label = "fabRotation"
-    ) { isOpen -> if (isOpen) 45f else 0f }
 
     val density = LocalDensity.current
     val slideOffsetPx = remember(density) { with(density) { 18.dp.toPx() } }
@@ -111,16 +106,15 @@ fun SpeedDialOverlay(
             horizontalAlignment = Alignment.End,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = bottomInset)
+                .padding(end = endPadding, bottom = bottomInset)
         ) {
             if (showMenuLayer) {
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(bottom = 14.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     actions.forEachIndexed { index, action ->
-                        // Bottom-most action (closest to the FAB) reveals first
                         val reverseIndex = actions.lastIndex - index
                         val itemProgress by transition.animateFloat(
                             transitionSpec = {
@@ -149,24 +143,35 @@ fun SpeedDialOverlay(
                 }
             }
 
-            FloatingActionButton(
+            // 48.dp secondary menu trigger using MoreHoriz (morphing cleanly to Close)
+            Surface(
                 onClick = { onExpandedChange(!expanded) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 4.dp,
-                    pressedElevation = 6.dp
-                ),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                tonalElevation = 0.dp,
+                shadowElevation = if (expanded) 0.dp else 3.dp,
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(48.dp)
                     .testTag(mainFabTestTag)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = if (expanded) "Close actions" else mainFabContentDescription,
-                    modifier = Modifier.graphicsLayer { rotationZ = fabRotation }
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = expanded,
+                        transitionSpec = {
+                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.75f))
+                                .togetherWith(fadeOut(tween(100)))
+                        },
+                        label = "menuFabIcon"
+                    ) { isOpen ->
+                        Icon(
+                            imageVector = if (isOpen) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
+                            contentDescription = if (isOpen) "Close actions" else mainFabContentDescription,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -201,8 +206,8 @@ private fun SpeedDialActionRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            // End padding of 10.dp places the 36.dp icon badge center at 28.dp, matching the 56.dp FAB center
-            modifier = Modifier.padding(start = 18.dp, end = 10.dp)
+            // 6.dp end padding centers the 36.dp icon badge straight above the 48.dp menu button center (24.dp)
+            modifier = Modifier.padding(start = 18.dp, end = 6.dp)
         ) {
             Text(
                 text = action.label,

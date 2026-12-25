@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Inventory2
@@ -26,11 +29,14 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -38,6 +44,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,13 +59,18 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.BuildConfig
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.scanner.BarcodeScannerOverlay
@@ -68,6 +80,7 @@ import com.example.sarisari.ui.components.FloatingNavItem
 import com.example.sarisari.ui.components.SaleTicketDialog
 import com.example.sarisari.ui.components.SpeedDialAction
 import com.example.sarisari.ui.components.SpeedDialOverlay
+import com.example.sarisari.ui.components.UpdateAvailableDialog
 import com.example.sarisari.ui.insights.InsightsScreen
 import com.example.sarisari.ui.inventory.ProductFormSheet
 import com.example.sarisari.ui.restock.RestockItemSheet
@@ -76,6 +89,7 @@ import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
 import com.example.sarisari.ui.utang.UtangScreen
 import com.example.ui.theme.StoreTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,6 +148,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val monthFinancials by viewModel.monthFinancials.collectAsStateWithLifecycle()
 
     val unknownBarcode by viewModel.unknownBarcodePrompt.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
 
     var showScanner by remember { mutableStateOf(false) }
     var scannerMode by remember { mutableStateOf(ScannerMode.SELL) }
@@ -148,6 +164,17 @@ fun SariSariApp(viewModel: StoreViewModel) {
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.checkUpdatesOnForeground()
+            while (true) {
+                delay(StoreViewModel.UPDATE_POLL_INTERVAL_MS)
+                viewModel.checkUpdatesPeriodically()
+            }
         }
     }
 
@@ -279,10 +306,10 @@ fun SariSariApp(viewModel: StoreViewModel) {
             }
         }
 
-        val showSpeedDialFab = currentRoute == StoreTab.SELL.route || currentRoute == StoreTab.STOCK.route
-        val isFabActive = showSpeedDialFab && fabExpanded
+        val showScanFab = currentRoute == StoreTab.SELL.route || currentRoute == StoreTab.STOCK.route
+        val isSellMenuOpen = currentRoute == StoreTab.SELL.route && fabExpanded
         val blurRadius by animateDpAsState(
-            targetValue = if (isFabActive) 8.dp else 0.dp,
+            targetValue = if (isSellMenuOpen) 8.dp else 0.dp,
             animationSpec = tween(durationMillis = 200),
             label = "backdropBlur"
         )
@@ -421,12 +448,15 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             chartPoints = activeChart,
                             dailySalesGroups = dailySalesGroups,
                             settings = settings,
+                            updateState = updateState,
                             onPeriodChange = viewModel::setInsightsPeriod,
                             onOpenDailyTicket = viewModel::openDailyTicket,
                             onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
                             onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
                             onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
                             onUpdateStoreName = viewModel::updateStoreName,
+                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onToggleBeep = viewModel::setBeepEnabled,
                             onToggleVibration = viewModel::setVibrationEnabled,
                             bottomNavInset = floatingBarInset
@@ -457,80 +487,103 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 )
             }
 
-            // Shared Speed Dial FAB with full-screen dimmed + blurred emphasis overlay
-            if (showSpeedDialFab) {
-                val fabActions = if (currentRoute == StoreTab.SELL.route) {
-                    listOf(
-                        SpeedDialAction(
-                            label = "History",
-                            icon = Icons.Rounded.History,
-                            iconTint = MaterialTheme.colorScheme.onSurface,
-                            iconContainerColor = StoreTheme.semantics.cardSubtle,
-                            testTag = "sell_fab_history",
-                            contentDescription = "Sales history and daily ticket",
-                            onClick = { showRecentSalesSheet = true }
-                        ),
-                        SpeedDialAction(
-                            label = "Return",
-                            icon = Icons.Rounded.Undo,
-                            iconTint = StoreTheme.semantics.warning,
-                            iconContainerColor = StoreTheme.semantics.warningContainer,
-                            testTag = "sell_fab_return",
-                            contentDescription = "Return, exchange or BO",
-                            onClick = {
-                                returnForSale = null
-                                showReturnSheet = true
-                            }
-                        ),
-                        SpeedDialAction(
-                            label = "Scan Barcode",
-                            icon = Icons.Rounded.QrCodeScanner,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            iconContainerColor = StoreTheme.semantics.brandContainer,
-                            testTag = "sell_fab_scan",
-                            contentDescription = "Scan barcode to sell",
-                            onClick = {
-                                scannerMode = ScannerMode.SELL
-                                showScanner = true
-                            }
-                        )
-                    )
-                } else {
-                    listOf(
-                        SpeedDialAction(
-                            label = "New Product",
-                            icon = Icons.Rounded.Inventory2,
-                            iconTint = MaterialTheme.colorScheme.onSurface,
-                            iconContainerColor = StoreTheme.semantics.cardSubtle,
-                            testTag = "stock_fab_add",
-                            contentDescription = "Add new product",
-                            onClick = { showAddProductSheet = true }
-                        ),
-                        SpeedDialAction(
-                            label = "Scan Barcode",
-                            icon = Icons.Rounded.QrCodeScanner,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            iconContainerColor = StoreTheme.semantics.brandContainer,
-                            testTag = "stock_fab_scan",
-                            contentDescription = "Scan barcode to restock or add",
-                            onClick = {
-                                scannerMode = ScannerMode.RESTOCK
-                                showScanner = true
-                            }
-                        )
+            // Dedicated 1-tap Scan Barcode FAB on both Sell & Stock (sits behind the dim/blur scrim when Sell menu opens)
+            if (showScanFab) {
+                FloatingActionButton(
+                    onClick = {
+                        fabExpanded = false
+                        scannerMode = if (currentRoute == StoreTab.SELL.route) {
+                            ScannerMode.SELL
+                        } else {
+                            ScannerMode.RESTOCK
+                        }
+                        showScanner = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 4.dp,
+                        pressedElevation = 6.dp
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .then(blurModifier)
+                        .padding(end = 20.dp, bottom = fabBottomInset)
+                        .size(56.dp)
+                        .testTag(if (currentRoute == StoreTab.SELL.route) "sell_scan_fab" else "stock_scan_fab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = if (currentRoute == StoreTab.SELL.route) {
+                            "Scan barcode to sell"
+                        } else {
+                            "Scan barcode to restock or add"
+                        },
+                        modifier = Modifier.size(26.dp)
                     )
                 }
+            }
+
+            // Stock secondary 1-tap button directly above Scan Barcode: New Product
+            if (currentRoute == StoreTab.STOCK.route) {
+                Surface(
+                    onClick = { showAddProductSheet = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 24.dp, bottom = fabBottomInset + 68.dp)
+                        .size(48.dp)
+                        .testTag("stock_fab_add")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PostAdd,
+                            contentDescription = "Add new product",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            // Sell secondary MoreHoriz expandable menu (History & Return) with full-screen dimmed + blurred overlay
+            if (currentRoute == StoreTab.SELL.route) {
+                val sellMenuActions = listOf(
+                    SpeedDialAction(
+                        label = "History",
+                        icon = Icons.Rounded.History,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        iconContainerColor = StoreTheme.semantics.cardSubtle,
+                        testTag = "sell_fab_history",
+                        contentDescription = "Sales history and daily ticket",
+                        onClick = { showRecentSalesSheet = true }
+                    ),
+                    SpeedDialAction(
+                        label = "Return",
+                        icon = Icons.Rounded.Undo,
+                        iconTint = StoreTheme.semantics.warning,
+                        iconContainerColor = StoreTheme.semantics.warningContainer,
+                        testTag = "sell_fab_return",
+                        contentDescription = "Return, exchange or BO",
+                        onClick = {
+                            returnForSale = null
+                            showReturnSheet = true
+                        }
+                    )
+                )
 
                 SpeedDialOverlay(
                     expanded = fabExpanded,
-                    actions = fabActions,
-                    mainFabTestTag = if (currentRoute == StoreTab.SELL.route) "sell_fab_main" else "stock_fab_main",
-                    mainFabContentDescription = if (currentRoute == StoreTab.SELL.route) {
-                        "Quick sell actions"
-                    } else {
-                        "Add or scan product"
-                    },
-                    bottomInset = fabBottomInset,
+                    actions = sellMenuActions,
+                    mainFabTestTag = "sell_fab_main",
+                    mainFabContentDescription = "More sell actions",
+                    bottomInset = fabBottomInset + 68.dp,
+                    endPadding = 24.dp,
                     onExpandedChange = { fabExpanded = it }
                 )
             }
@@ -560,6 +613,16 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 viewModel.openTicket(ticket)
             },
             onDismiss = viewModel::dismissDailyTicket
+        )
+    }
+
+    if (showUpdateDialog) {
+        UpdateAvailableDialog(
+            currentVersion = BuildConfig.VERSION_NAME,
+            state = updateState,
+            onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+            onInstallReady = viewModel::installDownloadedApk,
+            onDismiss = viewModel::dismissUpdateDialog
         )
     }
 

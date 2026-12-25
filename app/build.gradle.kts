@@ -16,8 +16,13 @@ android {
     applicationId = "com.aistudio.sarisari.tndkhp"
     minSdk = 24
     targetSdk = 37
-    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 1
-    versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
+    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 2
+    versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
+    val githubRepo = (System.getenv("CI_GITHUB_REPO")?.takeIf { it.isNotBlank() } ?: "ainzkowfi/SariSari")
+      .trim()
+      .replace("\\", "")
+      .replace("\"", "")
+    buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

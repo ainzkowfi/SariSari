@@ -259,7 +259,7 @@ fun SellScreen(
                 EmptyState(
                     icon = Icons.Rounded.Search,
                     title = "No matching item",
-                    subtitle = "Try another keyword or tap + below to scan a barcode.",
+                    subtitle = "Try another keyword or tap the scan button below.",
                     actionLabel = "Clear Search",
                     onAction = { onSearchChange("") },
                     modifier = Modifier
@@ -271,7 +271,7 @@ fun SellScreen(
                     columns = GridCells.Adaptive(minSize = 152.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = if (cartItemCount > 0) bottomNavInset + 140.dp else bottomNavInset + 76.dp),
+                    contentPadding = PaddingValues(bottom = if (cartItemCount > 0) bottomNavInset + 204.dp else bottomNavInset + 132.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(displayedProducts, key = { it.id }) { product ->

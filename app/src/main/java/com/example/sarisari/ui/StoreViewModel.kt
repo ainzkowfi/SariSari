@@ -1,8 +1,10 @@
 package com.example.sarisari.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.sarisari.data.local.PaymentType
 import com.example.sarisari.data.local.ReturnCondition
 import com.example.sarisari.data.local.ReturnType
@@ -21,6 +23,10 @@ import com.example.sarisari.data.local.entity.UtangPaymentEntity
 import com.example.sarisari.data.repository.CartLine
 import com.example.sarisari.data.repository.DeleteProductResult
 import com.example.sarisari.data.repository.StoreRepository
+import com.example.sarisari.update.AppReleaseInfo
+import com.example.sarisari.update.AppUpdateManager
+import com.example.sarisari.update.UpdateState
+import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -183,6 +189,165 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<StoreSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StoreSettings())
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private var lastUpdateCheckElapsedMs: Long = 0L
+    private var dismissedUpdateTag: String? = null
+
+    fun effectiveUpdateRepo(): String = BuildConfig.GITHUB_REPO.trim()
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateState.value !is UpdateState.Downloading) {
+            val current = _updateState.value
+            if (current is UpdateState.UpdateAvailable) {
+                dismissedUpdateTag = current.release.tagName
+            }
+            _showUpdateDialog.value = false
+        }
+    }
+
+    fun checkUpdatesOnForeground() {
+        val elapsed = SystemClock.elapsedRealtime()
+        val hasCheckedBefore = lastUpdateCheckElapsedMs > 0L
+        val elapsedSinceLast = elapsed - lastUpdateCheckElapsedMs
+        // Skip rapid re-entry (e.g., screen rotation) within 15 seconds
+        if (hasCheckedBefore && elapsedSinceLast < MIN_FOREGROUND_CHECK_GAP_MS) return
+
+        // Treat a genuine app open/resume as a fresh reminder opportunity
+        dismissedUpdateTag = null
+        checkForUpdates(manual = false)
+    }
+
+    fun checkUpdatesPeriodically() {
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        val currentState = _updateState.value
+        if (currentState is UpdateState.Checking || currentState is UpdateState.Downloading) {
+            return
+        }
+        // Do not clobber a downloaded APK waiting to be installed during background polls
+        if (!manual && currentState is UpdateState.ReadyToInstall) {
+            return
+        }
+        val repo = effectiveUpdateRepo()
+        if (repo.isEmpty() || !AppUpdateManager.isValidRepoSlug(repo)) {
+            if (manual) _updateState.value = UpdateState.NotConfigured
+            return
+        }
+
+        lastUpdateCheckElapsedMs = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            if (manual || currentState is UpdateState.Idle) {
+                _updateState.value = UpdateState.Checking
+            }
+            val result = AppUpdateManager.checkLatestRelease(
+                repoSlug = repo,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+            when (result) {
+                is UpdateState.UpdateAvailable -> {
+                    _updateState.value = result
+                    if (manual || result.release.tagName != dismissedUpdateTag) {
+                        _showUpdateDialog.value = true
+                    }
+                }
+                is UpdateState.UpToDate -> {
+                    _updateState.value = result
+                    if (manual) _toastMessage.tryEmit("You're on the latest version (v${BuildConfig.VERSION_NAME})")
+                }
+                is UpdateState.Error -> {
+                    if (manual) {
+                        _updateState.value = result
+                        _toastMessage.tryEmit(result.message)
+                    } else if (currentState is UpdateState.Idle || currentState is UpdateState.Checking) {
+                        // Keep UI quiet on offline silent checks and don't clobber known state
+                        _updateState.value = result
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    companion object {
+        const val UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000L
+        private const val MIN_FOREGROUND_CHECK_GAP_MS = 15_000L
+    }
+
+    fun downloadAndInstallUpdate(release: AppReleaseInfo) {
+        val appContext = getApplication<Application>()
+        viewModelScope.launch {
+            _updateState.value = UpdateState.Downloading(
+                release = release,
+                progressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes
+            )
+            val result = AppUpdateManager.downloadApk(appContext, release) { pct, downloaded, total ->
+                _updateState.value = UpdateState.Downloading(
+                    release = release,
+                    progressPercent = pct,
+                    downloadedBytes = downloaded,
+                    totalBytes = total
+                )
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    val launched = try {
+                        AppUpdateManager.launchInstaller(appContext, apkFile)
+                    } catch (e: Exception) {
+                        _updateState.value = UpdateState.Error(
+                            "Could not open installer: ${e.localizedMessage ?: "error"}"
+                        )
+                        return@fold
+                    }
+                    _updateState.value = UpdateState.ReadyToInstall(
+                        release = release,
+                        apkFile = apkFile,
+                        needsInstallPermission = !launched
+                    )
+                    _showUpdateDialog.value = true
+                },
+                onFailure = { error ->
+                    _updateState.value = UpdateState.Error(
+                        "Download failed: ${error.localizedMessage ?: "network error"}"
+                    )
+                    _showUpdateDialog.value = true
+                }
+            )
+        }
+    }
+
+    fun installDownloadedApk(apkFile: File) {
+        val appContext = getApplication<Application>()
+        val current = _updateState.value
+        val release = (current as? UpdateState.ReadyToInstall)?.release
+        try {
+            val launched = AppUpdateManager.launchInstaller(appContext, apkFile)
+            if (release != null) {
+                _updateState.value = UpdateState.ReadyToInstall(
+                    release = release,
+                    apkFile = apkFile,
+                    needsInstallPermission = !launched
+                )
+            }
+        } catch (e: Exception) {
+            _updateState.value = UpdateState.Error(
+                "Could not open installer: ${e.localizedMessage ?: "error"}"
+            )
+        }
+    }
 
     // Reactive Utang Ledger combining debtors, utang sales, sale items, and payments
     val debtorLedgers: StateFlow<List<DebtorLedgerSummary>> = combine(

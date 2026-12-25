@@ -11,7 +11,8 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.atomic.AtomicBoolean
 
 class StoreBarcodeAnalyzer(
-    private val cooldownMs: Long = 1500L,
+    private val releaseAbsentMs: Long = 900L,
+    private val switchCooldownMs: Long = 450L,
     private val onBarcodeConfirmed: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
@@ -30,7 +31,8 @@ class StoreBarcodeAnalyzer(
 
     private var pendingValue: String? = null
     private var pendingCount: Int = 0
-    private var lastConfirmedValue: String? = null
+    private var heldValue: String? = null
+    private var lastSeenHeldTime: Long = 0L
     private var lastConfirmedTime: Long = 0L
 
     @OptIn(ExperimentalGetImage::class)
@@ -62,7 +64,20 @@ class StoreBarcodeAnalyzer(
                 if (value == null) {
                     pendingValue = null
                     pendingCount = 0
+                    // Re-arm the held barcode only after it leaves the frame for releaseAbsentMs
+                    if (heldValue != null && (now - lastSeenHeldTime) >= releaseAbsentMs) {
+                        heldValue = null
+                    }
+                } else if (value == heldValue) {
+                    // Product is still held in front of the camera — keep it locked and never re-add
+                    lastSeenHeldTime = now
+                    pendingValue = null
+                    pendingCount = 0
                 } else {
+                    if (heldValue != null && (now - lastSeenHeldTime) >= releaseAbsentMs) {
+                        heldValue = null
+                    }
+
                     if (value == pendingValue) {
                         pendingCount++
                     } else {
@@ -70,11 +85,10 @@ class StoreBarcodeAnalyzer(
                         pendingCount = 1
                     }
 
-                    val pastCooldown = value != lastConfirmedValue ||
-                        (now - lastConfirmedTime) >= cooldownMs
-
-                    if (pendingCount >= 2 && pastCooldown) {
-                        lastConfirmedValue = value
+                    val pastSwitchCooldown = (now - lastConfirmedTime) >= switchCooldownMs
+                    if (pendingCount >= 2 && pastSwitchCooldown) {
+                        heldValue = value
+                        lastSeenHeldTime = now
                         lastConfirmedTime = now
                         pendingValue = null
                         pendingCount = 0

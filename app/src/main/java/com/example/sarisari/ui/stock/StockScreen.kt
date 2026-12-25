@@ -264,7 +264,7 @@ fun StockScreen(
                 EmptyState(
                     icon = Icons.Rounded.Inventory2,
                     title = "No products yet",
-                    subtitle = "Tap + below to add or scan items, or load 10 starter sari-sari products.",
+                    subtitle = "Tap the scan or add buttons below, or load 10 starter sari-sari products.",
                     actionLabel = "Load Starter Items",
                     onAction = onLoadStarterCatalog,
                     modifier = Modifier
@@ -294,7 +294,7 @@ fun StockScreen(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = bottomNavInset + 76.dp),
+                    contentPadding = PaddingValues(bottom = bottomNavInset + 132.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(filteredProducts, key = { it.id }) { product ->

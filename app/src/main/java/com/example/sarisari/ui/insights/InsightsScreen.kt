@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Undo
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.sarisari.data.local.StoreSettings
 import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.SalesSummary
@@ -62,6 +64,7 @@ import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatCard
+import com.example.sarisari.update.UpdateState
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -75,12 +78,15 @@ fun InsightsScreen(
     chartPoints: List<DailyChartPoint>,
     dailySalesGroups: List<DailySalesGroup>,
     settings: StoreSettings,
+    updateState: UpdateState,
     onPeriodChange: (InsightsPeriod) -> Unit,
     onOpenDailyTicket: (DailySalesGroup) -> Unit,
     onExportJson: () -> Unit,
     onRestoreJson: () -> Unit,
     onExportCsv: () -> Unit,
     onUpdateStoreName: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onToggleBeep: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
     bottomNavInset: Dp = 104.dp,
@@ -313,7 +319,10 @@ fun InsightsScreen(
     if (showSettingsSheet) {
         StoreSettingsSheet(
             settings = settings,
+            updateState = updateState,
             onSaveStoreName = onUpdateStoreName,
+            onCheckForUpdates = onCheckForUpdates,
+            onOpenUpdateDialog = onOpenUpdateDialog,
             onToggleBeep = onToggleBeep,
             onToggleVibration = onToggleVibration,
             onExportJson = onExportJson,
@@ -348,7 +357,10 @@ private fun BucketRow(label: String, cents: Long) {
 @Composable
 private fun StoreSettingsSheet(
     settings: StoreSettings,
+    updateState: UpdateState,
     onSaveStoreName: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onToggleBeep: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
     onExportJson: () -> Unit,
@@ -486,6 +498,82 @@ private fun StoreSettingsSheet(
                 Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Export CSV Report", style = MaterialTheme.typography.labelLarge)
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
+
+            SectionHeader(title = "App Version & Updates")
+            Text(
+                text = "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Source: github.com/${BuildConfig.GITHUB_REPO}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val statusText = when (updateState) {
+                UpdateState.Idle -> "Checks GitHub Releases for newer APKs."
+                UpdateState.NotConfigured -> "Set owner/repo above to enable update checks."
+                UpdateState.Checking -> "Checking GitHub Releases..."
+                is UpdateState.UpToDate -> "You're up to date (v${updateState.currentVersion})."
+                is UpdateState.UpdateAvailable -> "New update ready: ${updateState.release.tagName}"
+                is UpdateState.Downloading -> "Downloading ${updateState.release.tagName} (${updateState.progressPercent}%)"
+                is UpdateState.ReadyToInstall -> "${updateState.release.tagName} downloaded — ready to install."
+                is UpdateState.Error -> updateState.message
+            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = when (updateState) {
+                    is UpdateState.Error -> StoreTheme.semantics.danger
+                    is UpdateState.UpdateAvailable, is UpdateState.ReadyToInstall -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+
+            val hasActionableUpdate = updateState is UpdateState.UpdateAvailable ||
+                updateState is UpdateState.Downloading ||
+                updateState is UpdateState.ReadyToInstall
+
+            if (hasActionableUpdate) {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onOpenUpdateDialog()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_update_dialog_button")
+                ) {
+                    Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (updateState is UpdateState.ReadyToInstall) "Install Update" else "View Update",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onCheckForUpdates,
+                    enabled = updateState !is UpdateState.Checking,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("check_updates_button")
+                ) {
+                    Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (updateState is UpdateState.Checking) "Checking..." else "Check for Updates",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
     }

@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -205,13 +206,19 @@ fun BarcodeScannerOverlay(
     val feedback = remember { ScanFeedback(context) }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
+    val currentBeepEnabled by rememberUpdatedState(beepEnabled)
+    val currentVibrationEnabled by rememberUpdatedState(vibrationEnabled)
+    val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
 
-    val analyzer = remember(beepEnabled, vibrationEnabled) {
+    val analyzer = remember {
         StoreBarcodeAnalyzer { code ->
             mainExecutor.execute {
-                feedback.playSuccess(beepEnabled = beepEnabled, vibrationEnabled = vibrationEnabled)
+                feedback.playSuccess(
+                    beepEnabled = currentBeepEnabled,
+                    vibrationEnabled = currentVibrationEnabled
+                )
                 flashSuccess = true
-                onBarcodeScanned(code)
+                currentOnBarcodeScanned(code)
             }
         }
     }
