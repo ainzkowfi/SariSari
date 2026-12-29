@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.sarisari.data.local.dto.toPesoString
+import com.example.ui.theme.KpiValueStyle
 import com.example.ui.theme.StoreTheme
 
 @Composable
@@ -93,8 +95,9 @@ fun StatCard(
     accentColor: Color = MaterialTheme.colorScheme.onSurface,
     icon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
-    @Suppress("UNUSED_PARAMETER")
     iconBackground: Color = StoreTheme.semantics.brandContainer,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    valueStyle: TextStyle = KpiValueStyle,
     modifier: Modifier = Modifier
 ) {
     HigCard(modifier = modifier) {
@@ -104,45 +107,40 @@ fun StatCard(
                 .clipToBounds()
         ) {
             if (icon != null) {
-                Box(modifier = Modifier.matchParentSize()) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(92.dp)
-                            .offset(x = 16.dp, y = 16.dp)
-                            .graphicsLayer {
-                                rotationZ = -14f
-                                alpha = 0.18f
-                            }
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint.copy(alpha = 0.11f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 10.dp, y = 10.dp)
+                        .size(78.dp)
+                        .rotate(-18f)
+                )
             }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 MoneyText(
                     cents = cents,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = valueStyle,
                     color = accentColor
                 )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

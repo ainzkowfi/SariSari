@@ -39,7 +39,7 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val returns = db.returnDao().getAllSnapshot()
 
         val root = JSONObject().apply {
-            put("version", 6)
+            put("version", 8)
             put("exportedAt", System.currentTimeMillis())
             put("products", JSONArray().apply {
                 products.forEach { p ->
@@ -47,13 +47,13 @@ class JsonBackupManager(private val db: StoreDatabase) {
                         put("id", p.id)
                         put("name", p.name)
                         put("barcode", p.barcode ?: JSONObject.NULL)
-                        put("category", p.category)
                         put("unitsPerPack", p.unitsPerPack)
                         put("costPriceCents", p.costPriceCents)
                         put("sellingPriceCents", p.sellingPriceCents)
                         put("stockQty", p.stockQty)
                         put("reorderThreshold", p.reorderThreshold)
                         put("isFavorite", p.isFavorite)
+                        put("imagePath", p.imagePath ?: JSONObject.NULL)
                     })
                 }
             })
@@ -156,13 +156,13 @@ class JsonBackupManager(private val db: StoreDatabase) {
                     id = o.getLong("id"),
                     name = o.getString("name"),
                     barcode = o.optStringOrNull("barcode"),
-                    category = o.optString("category", "General"),
                     unitsPerPack = o.optInt("unitsPerPack", 1),
                     costPriceCents = o.getLong("costPriceCents"),
                     sellingPriceCents = o.getLong("sellingPriceCents"),
                     stockQty = o.getInt("stockQty"),
                     reorderThreshold = o.optInt("reorderThreshold", 5),
-                    isFavorite = o.optBoolean("isFavorite", false)
+                    isFavorite = o.optBoolean("isFavorite", false),
+                    imagePath = o.optStringOrNull("imagePath")
                 )
             }
         }

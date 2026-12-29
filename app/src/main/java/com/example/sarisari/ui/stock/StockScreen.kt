@@ -1,6 +1,7 @@
 package com.example.sarisari.ui.stock
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +22,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -38,27 +38,35 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.ui.StockFilter
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,18 +75,16 @@ import java.util.Locale
 fun StockScreen(
     products: List<ProductEntity>,
     lowStockProducts: List<ProductEntity>,
-    pendingBoLogs: List<ReturnLogEntity>,
     recentRestocks: List<RestockLogEntity>,
     searchQuery: String,
     activeFilter: StockFilter,
     onSearchChange: (String) -> Unit,
     onFilterChange: (StockFilter) -> Unit,
     onEditProduct: (ProductEntity) -> Unit,
-    onRestockProduct: (ProductEntity) -> Unit,
-    onResolveBo: (Long) -> Unit,
     onToggleFavorite: (ProductEntity) -> Unit,
     onLoadStarterCatalog: () -> Unit,
-    bottomNavInset: Dp = 104.dp,
+    onOpenSettings: () -> Unit,
+    bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
     val productMap = remember(products) { products.associateBy { it.id } }
@@ -90,14 +96,12 @@ fun StockScreen(
             StockFilter.TO_BUY -> products.filter { it.stockQty <= it.reorderThreshold }
             StockFilter.FAVORITES -> products.filter { it.isFavorite || it.barcode == null }
             StockFilter.NO_BARCODE -> products.filter { it.barcode == null }
-            StockFilter.BO -> emptyList()
         }
         if (searchQuery.isBlank()) base
         else {
             val q = searchQuery.trim().lowercase()
             base.filter {
                 it.name.lowercase().contains(q) ||
-                    it.category.lowercase().contains(q) ||
                     (it.barcode?.contains(q) == true)
             }
         }
@@ -111,25 +115,42 @@ fun StockScreen(
         ) {
             Spacer(Modifier.height(12.dp))
 
-            // Pure calm header — no duplicate buttons on top
-            Text(
-                text = "Stock",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "${products.size} items · ${lowStockProducts.size} low${if (pendingBoLogs.isNotEmpty()) " · ${pendingBoLogs.size} BO" else ""}",
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = if (lowStockProducts.isNotEmpty() || pendingBoLogs.isNotEmpty()) {
-                    StoreTheme.semantics.warning
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+            // Clean header with Settings button (add/scan actions live in the Stock FAB)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Stock",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${products.size} items · ${lowStockProducts.size} low",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (lowStockProducts.isNotEmpty()) {
+                            StoreTheme.semantics.warning
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                 }
-            )
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("stock_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Store settings and backup",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             Spacer(Modifier.height(14.dp))
 
-            // Clean search bar — no scanner icon cramped inside the input
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
@@ -167,104 +188,50 @@ fun StockScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(StockFilter.entries) { filter ->
-                    val countSuffix = when (filter) {
-                        StockFilter.TO_BUY -> if (lowStockProducts.isNotEmpty()) " (${lowStockProducts.size})" else ""
-                        StockFilter.BO -> if (pendingBoLogs.isNotEmpty()) " (${pendingBoLogs.size})" else ""
-                        else -> ""
-                    }
-                    FilterChip(
-                        selected = activeFilter == filter,
-                        onClick = { onFilterChange(filter) },
-                        label = {
-                            Text(
-                                text = "${filter.label}$countSuffix",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 28.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(StockFilter.entries) { filter ->
+                        val countSuffix = when (filter) {
+                            StockFilter.TO_BUY -> if (lowStockProducts.isNotEmpty()) " (${lowStockProducts.size})" else ""
+                            else -> ""
                         }
-                    )
+                        FilterChip(
+                            selected = activeFilter == filter,
+                            onClick = { onFilterChange(filter) },
+                            label = {
+                                Text(
+                                    text = "${filter.label}$countSuffix",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        )
+                    }
                 }
+                // Subtle right-edge fade cue signaling horizontal scroll
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(28.dp)
+                        .height(48.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, PrimaryCanvas)
+                            )
+                        )
+                )
             }
 
             Spacer(Modifier.height(10.dp))
 
-            if (activeFilter == StockFilter.BO) {
-                if (pendingBoLogs.isEmpty()) {
-                    EmptyState(
-                        icon = Icons.Rounded.CheckCircle,
-                        title = "No pending Supplier BO",
-                        subtitle = "Any bad order logged from Return on the Sell tab appears here until resolved.",
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = bottomNavInset)
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = bottomNavInset + 76.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        items(pendingBoLogs, key = { "bo_${it.id}" }) { bo ->
-                            val prod = productMap[bo.productId]
-                            HigCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Min)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(5.dp)
-                                            .fillMaxHeight()
-                                            .background(StoreTheme.semantics.danger)
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text(
-                                                    text = prod?.name ?: "Item #${bo.productId}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                StatusBadge(
-                                                    text = "BO",
-                                                    containerColor = StoreTheme.semantics.dangerContainer,
-                                                    contentColor = StoreTheme.semantics.danger
-                                                )
-                                            }
-                                            Text(
-                                                text = "${bo.qty} pcs · ${timeFmt.format(Date(bo.timestamp))}${bo.note?.let { " · $it" } ?: ""}",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        TextButton(onClick = { onResolveBo(bo.id) }) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Resolved")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if (products.isEmpty()) {
+            if (products.isEmpty()) {
                 EmptyState(
                     icon = Icons.Rounded.Inventory2,
                     title = "No products yet",
-                    subtitle = "Tap the scan or add buttons below, or load 10 starter sari-sari products.",
+                    subtitle = "Tap the + button below to scan a barcode or add an item manually.",
                     actionLabel = "Load Starter Items",
                     onAction = onLoadStarterCatalog,
                     modifier = Modifier
@@ -294,14 +261,13 @@ fun StockScreen(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = bottomNavInset + 132.dp),
+                    contentPadding = PaddingValues(bottom = bottomNavInset + 80.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(filteredProducts, key = { it.id }) { product ->
                         StreamlinedStockCard(
                             product = product,
                             onEdit = { onEditProduct(product) },
-                            onRestock = { onRestockProduct(product) },
                             onToggleFavorite = { onToggleFavorite(product) }
                         )
                     }
@@ -336,6 +302,7 @@ fun StockScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
+                                            Spacer(Modifier.width(12.dp))
                                             MoneyText(
                                                 cents = -log.totalCostCents,
                                                 style = MaterialTheme.typography.titleSmall,
@@ -360,7 +327,6 @@ fun StockScreen(
 private fun StreamlinedStockCard(
     product: ProductEntity,
     onEdit: () -> Unit,
-    onRestock: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
     val isLow = product.stockQty <= product.reorderThreshold
@@ -383,7 +349,8 @@ private fun StreamlinedStockCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
@@ -391,117 +358,126 @@ private fun StreamlinedStockCard(
                     .fillMaxHeight()
                     .background(stripeColor)
             )
+
+            val imageFile = remember(product.imagePath) {
+                product.imagePath?.let { File(it) }?.takeIf { it.exists() }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = StoreTheme.semantics.cardSubtle,
+                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                modifier = Modifier
+                    .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
+                    .size(68.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    if (imageFile != null) {
+                        AsyncImage(
+                            model = imageFile,
+                            contentDescription = product.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Inventory2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            }
+
             Column(
+                horizontalAlignment = Alignment.Start,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = product.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (product.stockQty <= 0) {
-                                StatusBadge(
-                                    text = "OUT",
-                                    containerColor = StoreTheme.semantics.dangerContainer,
-                                    contentColor = StoreTheme.semantics.danger
-                                )
-                            } else if (isLow) {
-                                StatusBadge(
-                                    text = "LOW",
-                                    containerColor = StoreTheme.semantics.warningContainer,
-                                    contentColor = StoreTheme.semantics.warning
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = buildString {
-                                append(product.sellingPriceCents.toPesoString())
-                                append(" · Cost ${product.costPriceCents.toPesoString()} (+${profit.toPesoString()})")
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (product.stockQty <= 0) {
+                        StatusBadge(
+                            text = "OUT",
+                            containerColor = StoreTheme.semantics.dangerContainer,
+                            contentColor = StoreTheme.semantics.danger
                         )
-                    }
-
-                    IconButton(onClick = onToggleFavorite) {
-                        Icon(
-                            imageVector = if (product.isFavorite || product.barcode == null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                            contentDescription = if (product.isFavorite) "Remove from Quick-Tap Grid" else "Pin to Quick-Tap Grid",
-                            tint = if (product.isFavorite || product.barcode == null) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                    } else if (isLow) {
+                        StatusBadge(
+                            text = "LOW",
+                            containerColor = StoreTheme.semantics.warningContainer,
+                            contentColor = StoreTheme.semantics.warning
                         )
                     }
                 }
+
+                val profitColor = if (profit >= 0L) StoreTheme.semantics.profit else StoreTheme.semantics.danger
+                val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                val primaryTextColor = MaterialTheme.colorScheme.onSurface
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = primaryTextColor, fontWeight = FontWeight.SemiBold)) {
+                            append(product.sellingPriceCents.toPesoString())
+                        }
+                        withStyle(SpanStyle(color = secondaryTextColor)) {
+                            append(" · Cost ${product.costPriceCents.toPesoString()} ")
+                        }
+                        withStyle(SpanStyle(color = profitColor, fontWeight = FontWeight.SemiBold)) {
+                            append("(${profit.toPesoString(includeSign = true)})")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = product.stockQty.toString(),
-                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                            color = when {
-                                product.stockQty <= 0 -> StoreTheme.semantics.danger
-                                isLow -> StoreTheme.semantics.warning
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
-                            modifier = Modifier.alignByBaseline()
-                        )
-                        Text(
-                            text = "pcs left",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.alignByBaseline()
-                        )
-                    }
-                    Surface(
-                        onClick = onRestock,
-                        shape = RoundedCornerShape(12.dp),
-                        color = StoreTheme.semantics.brandContainer,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("stock_restock_item_${product.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalShipping,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Restock",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
+                    Text(
+                        text = product.stockQty.toString(),
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                        color = when {
+                            product.stockQty <= 0 -> StoreTheme.semantics.danger
+                            isLow -> StoreTheme.semantics.warning
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.alignByBaseline()
+                    )
+                    Text(
+                        text = "pcs left",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.alignByBaseline()
+                    )
                 }
+            }
+
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.padding(end = 4.dp)
+            ) {
+                Icon(
+                    imageVector = if (product.isFavorite || product.barcode == null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    contentDescription = if (product.isFavorite) "Remove from Quick-Tap Grid" else "Pin to Quick-Tap Grid",
+                    tint = if (product.isFavorite || product.barcode == null) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }

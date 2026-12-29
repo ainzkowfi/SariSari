@@ -110,16 +110,20 @@ class StoreRepository(private val db: StoreDatabase) {
         val totalAmount = cart.sumOf { it.lineTotalCents }
         val totalProfit = cart.sumOf { it.lineProfitCents }
 
-        // Determine if this is a short-cash split sale where remainder goes to Utang
-        val partialCashCents = when {
-            paymentType == PaymentType.CASH && amountTenderedCents != null && amountTenderedCents < totalAmount ->
-                amountTenderedCents.coerceAtLeast(0L)
-            paymentType == PaymentType.UTANG && amountTenderedCents != null && amountTenderedCents > 0L ->
-                amountTenderedCents.coerceAtMost(totalAmount)
-            else -> 0L
+        // A sale is Utang if and only if the money given is strictly below the total amount.
+        val isPaidInFullByTender = amountTenderedCents != null && amountTenderedCents >= totalAmount
+        val isShortCash = paymentType == PaymentType.CASH && amountTenderedCents != null && amountTenderedCents < totalAmount
+        val effectivePaymentType = when {
+            paymentType == PaymentType.UTANG && isPaidInFullByTender -> PaymentType.CASH
+            isShortCash -> PaymentType.UTANG
+            else -> paymentType
         }
-        val isSplitToUtang = paymentType == PaymentType.CASH && amountTenderedCents != null && amountTenderedCents < totalAmount
-        val effectivePaymentType = if (isSplitToUtang) PaymentType.UTANG else paymentType
+
+        val partialCashCents = if (effectivePaymentType == PaymentType.UTANG && amountTenderedCents != null && amountTenderedCents > 0L) {
+            amountTenderedCents.coerceAtMost(totalAmount)
+        } else {
+            0L
+        }
 
         val resolvedTendered = when (effectivePaymentType) {
             PaymentType.UTANG -> partialCashCents.takeIf { it > 0L }
@@ -268,7 +272,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Ice (Tub)",
                 barcode = null,
-                category = "Frozen",
                 unitsPerPack = 1,
                 costPriceCents = 150L,
                 sellingPriceCents = 500L,
@@ -279,7 +282,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Egg (Medium)",
                 barcode = null,
-                category = "Fresh",
                 unitsPerPack = 30,
                 costPriceCents = 750L,
                 sellingPriceCents = 900L,
@@ -290,7 +292,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Lucky Me! Pancit Canton Original",
                 barcode = "4807770270017",
-                category = "Noodles",
                 unitsPerPack = 12,
                 costPriceCents = 1350L,
                 sellingPriceCents = 1800L,
@@ -301,7 +302,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Kopiko Blanca Twin Pack",
                 barcode = "4800016644801",
-                category = "Beverages",
                 unitsPerPack = 10,
                 costPriceCents = 1300L,
                 sellingPriceCents = 1700L,
@@ -312,7 +312,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Great Taste White Twin",
                 barcode = "4800016645112",
-                category = "Beverages",
                 unitsPerPack = 10,
                 costPriceCents = 1250L,
                 sellingPriceCents = 1600L,
@@ -323,7 +322,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Coca-Cola Mismo 295ml",
                 barcode = "4801981116003",
-                category = "Drinks",
                 unitsPerPack = 12,
                 costPriceCents = 1600L,
                 sellingPriceCents = 2200L,
@@ -334,7 +332,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Silver Swan Soy Sauce 100ml",
                 barcode = "4800010011104",
-                category = "Condiments",
                 unitsPerPack = 12,
                 costPriceCents = 800L,
                 sellingPriceCents = 1100L,
@@ -345,7 +342,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Surf Powder Cherry Blossom",
                 barcode = "4800888140111",
-                category = "Laundry",
                 unitsPerPack = 12,
                 costPriceCents = 650L,
                 sellingPriceCents = 900L,
@@ -356,7 +352,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Safeguard Pure White 60g",
                 barcode = "4902430861120",
-                category = "Personal Care",
                 unitsPerPack = 12,
                 costPriceCents = 2100L,
                 sellingPriceCents = 2800L,
@@ -367,7 +362,6 @@ class StoreRepository(private val db: StoreDatabase) {
             ProductEntity(
                 name = "Bear Brand Swak 33g",
                 barcode = "4800361392242",
-                category = "Beverages",
                 unitsPerPack = 12,
                 costPriceCents = 1100L,
                 sellingPriceCents = 1400L,

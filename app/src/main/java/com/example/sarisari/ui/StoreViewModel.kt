@@ -6,12 +6,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.sarisari.data.local.PaymentType
+import com.example.sarisari.data.local.ProductImageStorage
 import com.example.sarisari.data.local.ReturnCondition
 import com.example.sarisari.data.local.ReturnType
 import com.example.sarisari.data.local.StoreDatabase
 import com.example.sarisari.data.local.StorePreferences
 import com.example.sarisari.data.local.StoreSettings
-import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
@@ -46,14 +46,7 @@ enum class StockFilter(val label: String) {
     ALL("All"),
     TO_BUY("To Buy"),
     FAVORITES("Quick-Tap"),
-    NO_BARCODE("No Barcode"),
-    BO("Supplier BO")
-}
-
-enum class InsightsPeriod(val label: String, val days: Int) {
-    TODAY("Today", 1),
-    WEEK("7 Days", 7),
-    MONTH("30 Days", 30)
+    NO_BARCODE("No Barcode")
 }
 
 data class PeriodFinancials(
@@ -384,38 +377,21 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val todayBounds: Pair<Long, Long> = startOfDayMillis(0) to endOfTodayMillis()
-    private val weekBounds: Pair<Long, Long> = startOfDayMillis(-6) to endOfTodayMillis()
-    private val monthBounds: Pair<Long, Long> = startOfDayMillis(-29) to endOfTodayMillis()
+    private val dailyBounds: Pair<Long, Long> = currentDayBounds()
+    private val monthlyBounds: Pair<Long, Long> = currentMonthBounds()
+    private val yearlyBounds: Pair<Long, Long> = currentYearBounds()
 
-    val todaySummary: StateFlow<SalesSummary> = repository
-        .observeSummary(todayBounds.first, todayBounds.second)
+    val dailySummary: StateFlow<SalesSummary> = repository
+        .observeSummary(dailyBounds.first, dailyBounds.second)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SalesSummary())
 
-    val weekSummary: StateFlow<SalesSummary> = repository
-        .observeSummary(weekBounds.first, weekBounds.second)
+    val monthlySummary: StateFlow<SalesSummary> = repository
+        .observeSummary(monthlyBounds.first, monthlyBounds.second)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SalesSummary())
 
-    val monthSummary: StateFlow<SalesSummary> = repository
-        .observeSummary(monthBounds.first, monthBounds.second)
+    val yearlySummary: StateFlow<SalesSummary> = repository
+        .observeSummary(yearlyBounds.first, yearlyBounds.second)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SalesSummary())
-
-    val weekChart: StateFlow<List<DailyChartPoint>> = repository
-        .observeDailyChart(weekBounds.first, weekBounds.second)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val monthChart: StateFlow<List<DailyChartPoint>> = repository
-        .observeDailyChart(monthBounds.first, monthBounds.second)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val todayFinancials: StateFlow<PeriodFinancials> = createFinancialsFlow(todayBounds.first, todayBounds.second)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PeriodFinancials())
-
-    val weekFinancials: StateFlow<PeriodFinancials> = createFinancialsFlow(weekBounds.first, weekBounds.second)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PeriodFinancials())
-
-    val monthFinancials: StateFlow<PeriodFinancials> = createFinancialsFlow(monthBounds.first, monthBounds.second)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PeriodFinancials())
 
     // Cart state (productId -> qty)
     private val _cartMap = MutableStateFlow<Map<Long, Int>>(emptyMap())
@@ -442,14 +418,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _utangSearch = MutableStateFlow("")
     val utangSearch: StateFlow<String> = _utangSearch.asStateFlow()
 
-    private val _insightsPeriod = MutableStateFlow(InsightsPeriod.TODAY)
-    val insightsPeriod: StateFlow<InsightsPeriod> = _insightsPeriod.asStateFlow()
-
     fun setSellSearch(query: String) { _sellSearch.value = query }
     fun setStockSearch(query: String) { _stockSearch.value = query }
     fun setStockFilter(filter: StockFilter) { _stockFilter.value = filter }
     fun setUtangSearch(query: String) { _utangSearch.value = query }
-    fun setInsightsPeriod(period: InsightsPeriod) { _insightsPeriod.value = period }
 
     fun dismissUnknownBarcode() { _unknownBarcodePrompt.value = null }
     fun promptUnknownBarcode(barcode: String) { _unknownBarcodePrompt.value = barcode }
@@ -493,9 +465,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val currentCart = cartLines.value
         if (currentCart.isEmpty()) return
         val totalCents = currentCart.sumOf { it.lineTotalCents }
+        val isPaidInFull = amountTenderedCents != null && amountTenderedCents >= totalCents
         val isShortCash = paymentType == PaymentType.CASH && amountTenderedCents != null && amountTenderedCents < totalCents
+        val isEffectivelyUtang = (paymentType == PaymentType.UTANG && !isPaidInFull) || isShortCash
+        val effectivePaymentType = if (isEffectivelyUtang) PaymentType.UTANG else if (paymentType == PaymentType.UTANG) PaymentType.CASH else paymentType
 
-        if ((paymentType == PaymentType.UTANG || isShortCash) && debtorName.isNullOrBlank()) {
+        if (isEffectivelyUtang && debtorName.isNullOrBlank()) {
             _toastMessage.tryEmit("Please enter the debtor name for the unpaid Utang balance")
             return
         }
@@ -503,8 +478,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (savedSale, savedItems) = repository.recordSale(
                     cart = currentCart,
-                    paymentType = paymentType,
-                    debtorName = debtorName,
+                    paymentType = effectivePaymentType,
+                    debtorName = if (isEffectivelyUtang) debtorName else null,
                     amountTenderedCents = amountTenderedCents
                 )
                 val ticket = SaleTicketData(sale = savedSale, items = savedItems)
@@ -521,6 +496,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             when (val result = repository.deleteProduct(product)) {
                 is DeleteProductResult.Deleted -> {
+                    ProductImageStorage.deleteIfInternal(getApplication(), product.imagePath)
                     _cartMap.value = _cartMap.value.toMutableMap().apply { remove(product.id) }
                     _toastMessage.tryEmit("Deleted ${product.name}")
                     onDeleted()
@@ -550,30 +526,31 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         existing: ProductEntity? = null,
         name: String,
         barcode: String?,
-        category: String,
         unitsPerPack: Int,
         costPriceCents: Long,
         sellingPriceCents: Long,
         stockQty: Int,
         reorderThreshold: Int,
         isFavorite: Boolean,
+        imagePath: String? = null,
         addToCartAfterSave: Boolean = false,
         onSaved: (ProductEntity) -> Unit = {}
     ) {
         viewModelScope.launch {
             try {
                 val cleanedBarcode = barcode?.trim()?.takeIf { it.isNotEmpty() }
+                val cleanedImagePath = imagePath?.takeIf { it.isNotBlank() }
                 if (existing == null) {
                     val entity = ProductEntity(
                         name = name.trim(),
                         barcode = cleanedBarcode,
-                        category = category.trim().ifEmpty { "General" },
                         unitsPerPack = unitsPerPack.coerceAtLeast(1),
                         costPriceCents = costPriceCents,
                         sellingPriceCents = sellingPriceCents,
                         stockQty = stockQty.coerceAtLeast(0),
                         reorderThreshold = reorderThreshold.coerceAtLeast(0),
-                        isFavorite = isFavorite
+                        isFavorite = isFavorite,
+                        imagePath = cleanedImagePath
                     )
                     val newId = repository.addProduct(entity)
                     val savedEntity = entity.copy(id = newId)
@@ -587,15 +564,18 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     val updated = existing.copy(
                         name = name.trim(),
                         barcode = cleanedBarcode,
-                        category = category.trim().ifEmpty { "General" },
                         unitsPerPack = unitsPerPack.coerceAtLeast(1),
                         costPriceCents = costPriceCents,
                         sellingPriceCents = sellingPriceCents,
                         stockQty = stockQty.coerceAtLeast(0),
                         reorderThreshold = reorderThreshold.coerceAtLeast(0),
-                        isFavorite = isFavorite
+                        isFavorite = isFavorite,
+                        imagePath = cleanedImagePath
                     )
                     repository.updateProduct(updated)
+                    if (existing.imagePath != cleanedImagePath) {
+                        ProductImageStorage.deleteIfInternal(getApplication(), existing.imagePath)
+                    }
                     _toastMessage.tryEmit("Updated ${updated.name}")
                     _unknownBarcodePrompt.value = null
                     onSaved(updated)
@@ -750,23 +730,58 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun startOfDayMillis(dayOffset: Int): Long {
-        return Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, dayOffset)
+    private fun currentDayBounds(): Pair<Long, Long> {
+        val start = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-    }
-
-    private fun endOfTodayMillis(): Long {
-        return Calendar.getInstance().apply {
+        val end = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 23)
             set(Calendar.MINUTE, 59)
             set(Calendar.SECOND, 59)
             set(Calendar.MILLISECOND, 999)
         }.timeInMillis
+        return start to end
+    }
+
+    private fun currentMonthBounds(): Pair<Long, Long> {
+        val start = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val end = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        return start to end
+    }
+
+    private fun currentYearBounds(): Pair<Long, Long> {
+        val start = Calendar.getInstance().apply {
+            set(Calendar.MONTH, Calendar.JANUARY)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val end = Calendar.getInstance().apply {
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 31)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        return start to end
     }
 }
 

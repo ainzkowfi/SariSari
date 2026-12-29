@@ -33,53 +33,83 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.toCompactPesoString
 import com.example.sarisari.data.local.dto.toPesoString
+import com.example.ui.theme.ChartProfitGold
 import com.example.ui.theme.StoreTheme
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+private fun fillMissingChartDays(
+    rawPoints: List<DailyChartPoint>,
+    dayCount: Int
+): List<DailyChartPoint> {
+    if (dayCount <= 0) return rawPoints
+    val byDay = rawPoints.associateBy { it.day }
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val cal = Calendar.getInstance()
+    cal.add(Calendar.DAY_OF_YEAR, -(dayCount - 1))
+    return List(dayCount) {
+        val key = fmt.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        byDay[key] ?: DailyChartPoint(day = key, totalSalesCents = 0L, totalProfitCents = 0L)
+    }
+}
+
+private fun formatShortDayLabel(dayKey: String, isCompact: Boolean): String {
+    return try {
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val date = parser.parse(dayKey) ?: return dayKey.takeLast(2)
+        val fmt = SimpleDateFormat(if (isCompact) "d" else "EEE", Locale.getDefault())
+        fmt.format(date)
+    } catch (_: Exception) {
+        dayKey.takeLast(2)
+    }
+}
 
 @Composable
 fun DailySalesProfitChart(
     points: List<DailyChartPoint>,
+    dayCount: Int = 7,
     modifier: Modifier = Modifier
 ) {
-    if (points.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(168.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Sales and profit bars will appear here as you log transactions.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        return
+    val filledPoints = remember(points, dayCount) {
+        fillMissingChartDays(points, dayCount)
     }
 
-    var selectedIndex by remember(points) { mutableIntStateOf(points.lastIndex) }
-    var animateTrigger by remember(points) { mutableStateOf(false) }
-    LaunchedEffect(points) { animateTrigger = true }
+    var selectedIndex by remember(filledPoints) {
+        mutableIntStateOf(
+            filledPoints.indexOfLast { it.totalSalesCents > 0L || it.totalProfitCents > 0L }
+                .takeIf { it >= 0 } ?: filledPoints.lastIndex.coerceAtLeast(0)
+        )
+    }
+    var animateTrigger by remember(filledPoints) { mutableStateOf(false) }
+    LaunchedEffect(filledPoints) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
         animationSpec = tween(durationMillis = 420),
         label = "chartReveal"
     )
 
-    val salesColor = MaterialTheme.colorScheme.primary
-    val profitColor = StoreTheme.semantics.profit
+    val salesColor = MaterialTheme.colorScheme.primary // Sage Teal (#2B6E67)
+    val profitColor = ChartProfitGold                  // Warm Gold/Amber (#C78A3B)
     val gridColor = StoreTheme.semantics.divider
+    val trackColor = StoreTheme.semantics.cardSubtle
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val maxValue = remember(points) {
-        (points.maxOfOrNull { maxOf(it.totalSalesCents, it.totalProfitCents) } ?: 100L)
+    val hasAnySales = remember(filledPoints) {
+        filledPoints.any { it.totalSalesCents > 0L || it.totalProfitCents > 0L }
+    }
+    val maxValue = remember(filledPoints) {
+        (filledPoints.maxOfOrNull { maxOf(it.totalSalesCents, it.totalProfitCents) } ?: 100L)
             .coerceAtLeast(100L)
     }
 
-    val selected = points.getOrNull(selectedIndex) ?: points.last()
+    val selected = filledPoints.getOrNull(selectedIndex) ?: filledPoints.last()
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Selected point header
@@ -90,7 +120,7 @@ fun DailySalesProfitChart(
         ) {
             Text(
                 text = selected.day.takeLast(5), // MM-DD
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,12 +150,12 @@ fun DailySalesProfitChart(
                 horizontalAlignment = Alignment.End
             ) {
                 Text(
-                    text = maxValue.toCompactPesoString(),
+                    text = if (hasAnySales) maxValue.toCompactPesoString() else "₱100",
                     style = MaterialTheme.typography.labelSmall,
                     color = labelColor
                 )
                 Text(
-                    text = (maxValue / 2).toCompactPesoString(),
+                    text = if (hasAnySales) (maxValue / 2).toCompactPesoString() else "₱50",
                     style = MaterialTheme.typography.labelSmall,
                     color = labelColor
                 )
@@ -140,10 +170,10 @@ fun DailySalesProfitChart(
                 modifier = Modifier
                     .weight(1f)
                     .height(148.dp)
-                    .pointerInput(points) {
+                    .pointerInput(filledPoints) {
                         detectTapGestures { tapOffset ->
-                            val slotWidth = size.width.toFloat() / points.size.coerceAtLeast(1)
-                            val idx = (tapOffset.x / slotWidth).toInt().coerceIn(0, points.lastIndex)
+                            val slotWidth = size.width.toFloat() / filledPoints.size.coerceAtLeast(1)
+                            val idx = (tapOffset.x / slotWidth).toInt().coerceIn(0, filledPoints.lastIndex)
                             selectedIndex = idx
                         }
                     }
@@ -155,57 +185,106 @@ fun DailySalesProfitChart(
                         color = gridColor,
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
-                        strokeWidth = 1.dp.toPx(),
+                        strokeWidth = 0.75.dp.toPx(),
                         pathEffect = if (frac < 1f) dashEffect else null
                     )
                 }
 
-                val slotWidth = size.width / points.size.coerceAtLeast(1)
-                val barPairWidth = (slotWidth * 0.62f).coerceAtMost(36.dp.toPx())
-                val singleBarWidth = (barPairWidth - 4.dp.toPx()) / 2f
-                val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                val slotWidth = size.width / filledPoints.size.coerceAtLeast(1)
+                val barPairGap = if (filledPoints.size > 10) 1.5.dp.toPx() else 3.dp.toPx()
+                val barPairWidth = (slotWidth * 0.66f).coerceAtMost(32.dp.toPx())
+                val singleBarWidth = ((barPairWidth - barPairGap) / 2f).coerceAtLeast(2.dp.toPx())
+                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val trackStroke = 1.dp.toPx()
 
-                points.forEachIndexed { index, pt ->
+                filledPoints.forEachIndexed { index, pt ->
                     val centerX = slotWidth * index + slotWidth / 2f
+                    val salesX = centerX - singleBarWidth - barPairGap / 2f
+                    val profitX = centerX + barPairGap / 2f
                     val isSelected = index == selectedIndex
-                    val salesRatio = (pt.totalSalesCents.toFloat() / maxValue.toFloat()) * progress
-                    val profitRatio = (pt.totalProfitCents.toFloat() / maxValue.toFloat()) * progress
-                    val salesHeight = (size.height * salesRatio).coerceAtLeast(4.dp.toPx())
-                    val profitHeight = (size.height * profitRatio).coerceAtLeast(3.dp.toPx())
 
-                    val alpha = if (isSelected) 1f else 0.45f
-
+                    // Faint background track bars so ₱0 days keep rhythm across all slots
                     drawRoundRect(
-                        color = salesColor.copy(alpha = alpha),
-                        topLeft = Offset(centerX - singleBarWidth - 2.dp.toPx(), size.height - salesHeight),
-                        size = Size(singleBarWidth, salesHeight),
+                        color = trackColor.copy(alpha = if (isSelected) 0.9f else 0.55f),
+                        topLeft = Offset(salesX, 0f),
+                        size = Size(singleBarWidth, size.height - trackStroke),
                         cornerRadius = corner
                     )
                     drawRoundRect(
-                        color = profitColor.copy(alpha = alpha),
-                        topLeft = Offset(centerX + 2.dp.toPx(), size.height - profitHeight),
-                        size = Size(singleBarWidth, profitHeight),
+                        color = trackColor.copy(alpha = if (isSelected) 0.9f else 0.55f),
+                        topLeft = Offset(profitX, 0f),
+                        size = Size(singleBarWidth, size.height - trackStroke),
                         cornerRadius = corner
                     )
+
+                    val alpha = if (isSelected) 1f else 0.5f
+                    if (pt.totalSalesCents > 0L) {
+                        val salesRatio = (pt.totalSalesCents.toFloat() / maxValue.toFloat()) * progress
+                        val salesHeight = (size.height * salesRatio).coerceAtLeast(4.dp.toPx())
+                        drawRoundRect(
+                            color = salesColor.copy(alpha = alpha),
+                            topLeft = Offset(salesX, size.height - salesHeight),
+                            size = Size(singleBarWidth, salesHeight),
+                            cornerRadius = corner
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = gridColor.copy(alpha = 0.7f),
+                            topLeft = Offset(salesX, size.height - 2.dp.toPx()),
+                            size = Size(singleBarWidth, 2.dp.toPx()),
+                            cornerRadius = corner
+                        )
+                    }
+
+                    if (pt.totalProfitCents > 0L) {
+                        val profitRatio = (pt.totalProfitCents.toFloat() / maxValue.toFloat()) * progress
+                        val profitHeight = (size.height * profitRatio).coerceAtLeast(4.dp.toPx())
+                        drawRoundRect(
+                            color = profitColor.copy(alpha = alpha),
+                            topLeft = Offset(profitX, size.height - profitHeight),
+                            size = Size(singleBarWidth, profitHeight),
+                            cornerRadius = corner
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = gridColor.copy(alpha = 0.7f),
+                            topLeft = Offset(profitX, size.height - 2.dp.toPx()),
+                            size = Size(singleBarWidth, 2.dp.toPx()),
+                            cornerRadius = corner
+                        )
+                    }
                 }
             }
         }
 
         Spacer(Modifier.height(6.dp))
+        val isCompact = filledPoints.size > 7
+        val stride = if (filledPoints.size > 14) 5 else 1
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 44.dp),
-            horizontalArrangement = Arrangement.SpaceAround
+                .padding(start = 38.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val stride = if (points.size > 7) 2 else 1
-            points.forEachIndexed { index, pt ->
-                if (index % stride == 0 || index == points.lastIndex) {
-                    Text(
-                        text = pt.day.takeLast(2),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (index == selectedIndex) MaterialTheme.colorScheme.primary else labelColor
-                    )
+            filledPoints.forEachIndexed { index, pt ->
+                val showLabel = !isCompact || index % stride == 0 || index == filledPoints.lastIndex
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (showLabel) {
+                        Text(
+                            text = formatShortDayLabel(pt.day, isCompact = isCompact),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (index == selectedIndex) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                labelColor
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

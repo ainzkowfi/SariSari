@@ -16,13 +16,13 @@ data class ProductEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val barcode: String? = null,      // null for tingi / ice / eggs
-    val category: String = "General",
     val unitsPerPack: Int = 1,        // e.g. 30 for egg tray, 12 for dozen
     val costPriceCents: Long,         // puhunan per sellable unit
     val sellingPriceCents: Long,      // retail price per sellable unit
     val stockQty: Int,
     val reorderThreshold: Int = 5,
-    val isFavorite: Boolean = false   // user-defined Quick-Tap Grid flag
+    val isFavorite: Boolean = false,  // user-defined Quick-Tap Grid flag
+    val imagePath: String? = null     // local app-internal product image path
 )
 
 @Entity(tableName = "debtors")

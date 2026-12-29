@@ -30,7 +30,7 @@ import com.example.sarisari.data.local.entity.UtangPaymentEntity
         RestockLogEntity::class,
         ReturnLogEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(StoreConverters::class)
@@ -118,6 +118,47 @@ abstract class StoreDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS products_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        barcode TEXT,
+                        unitsPerPack INTEGER NOT NULL,
+                        costPriceCents INTEGER NOT NULL,
+                        sellingPriceCents INTEGER NOT NULL,
+                        stockQty INTEGER NOT NULL,
+                        reorderThreshold INTEGER NOT NULL,
+                        isFavorite INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO products_new (
+                        id, name, barcode, unitsPerPack,
+                        costPriceCents, sellingPriceCents, stockQty, reorderThreshold, isFavorite
+                    )
+                    SELECT
+                        id, name, barcode, unitsPerPack,
+                        costPriceCents, sellingPriceCents, stockQty, reorderThreshold, isFavorite
+                    FROM products
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE products")
+                db.execSQL("ALTER TABLE products_new RENAME TO products")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_products_barcode ON products (barcode)")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN imagePath TEXT DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): StoreDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -125,7 +166,7 @@ abstract class StoreDatabase : RoomDatabase() {
                     StoreDatabase::class.java,
                     "sarisari_store.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.sarisari.tndkhp"
     minSdk = 24
     targetSdk = 37
-    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 3
-    versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
+    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 4
+    versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.0"
     val githubRepo = (System.getenv("CI_GITHUB_REPO")?.takeIf { it.isNotBlank() } ?: "ainzkowfi/SariSari")
       .trim()
       .replace("\\", "")
@@ -110,7 +110,7 @@ dependencies {
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
-  // implementation(libs.coil.compose)
+  implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // Uncomment when Firebase AI Logic is provisioned:
   // implementation(libs.firebase.ai)

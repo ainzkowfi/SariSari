@@ -32,9 +32,11 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.CreditScore
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,29 +78,43 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private enum class UtangFilter(val label: String) {
+    ALL("All"),
+    UNPAID("Unpaid"),
+    PAID("Paid")
+}
+
 @Composable
 fun UtangScreen(
     debtorLedgers: List<DebtorLedgerSummary>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onRecordPayment: (debtorId: Long, debtorName: String, amountCents: Long, note: String?) -> Unit,
-    bottomNavInset: Dp = 104.dp,
+    onOpenSettings: () -> Unit,
+    bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
     var selectedDebtorId by remember { mutableStateOf<Long?>(null) }
+    var activeFilter by remember { mutableStateOf(UtangFilter.ALL) }
     val selectedLedger = remember(debtorLedgers, selectedDebtorId) {
         debtorLedgers.firstOrNull { it.debtor.id == selectedDebtorId }
     }
 
     val totalUnpaidCents = remember(debtorLedgers) { debtorLedgers.sumOf { it.balanceCents } }
     val unpaidCount = remember(debtorLedgers) { debtorLedgers.count { it.balanceCents > 0L } }
+    val paidCount = remember(debtorLedgers) { debtorLedgers.count { it.isPaidOff } }
     val timeFmt = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()) }
 
-    val filtered = remember(debtorLedgers, searchQuery) {
-        if (searchQuery.isBlank()) debtorLedgers
+    val filtered = remember(debtorLedgers, searchQuery, activeFilter) {
+        val byStatus = when (activeFilter) {
+            UtangFilter.ALL -> debtorLedgers
+            UtangFilter.UNPAID -> debtorLedgers.filter { !it.isPaidOff }
+            UtangFilter.PAID -> debtorLedgers.filter { it.isPaidOff }
+        }
+        if (searchQuery.isBlank()) byStatus
         else {
             val q = searchQuery.trim().lowercase()
-            debtorLedgers.filter { ledger ->
+            byStatus.filter { ledger ->
                 ledger.debtor.name.lowercase().contains(q) ||
                     ledger.entries.any { entry ->
                         entry.items.any { it.productNameSnapshot.lowercase().contains(q) }
@@ -106,6 +123,9 @@ fun UtangScreen(
         }
     }
 
+    val unpaidFiltered = remember(filtered) { filtered.filter { !it.isPaidOff } }
+    val paidFiltered = remember(filtered) { filtered.filter { it.isPaidOff } }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -113,16 +133,34 @@ fun UtangScreen(
     ) {
         Spacer(Modifier.height(12.dp))
 
-        Text(
-            text = "Utang",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "$unpaidCount unpaid account${if (unpaidCount == 1) "" else "s"}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Utang",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$unpaidCount unpaid account${if (unpaidCount == 1) "" else "s"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("utang_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Store settings and backup",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -180,7 +218,33 @@ fun UtangScreen(
                 .testTag("utang_search_input")
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            UtangFilter.entries.forEach { filter ->
+                val countSuffix = when (filter) {
+                    UtangFilter.UNPAID -> if (unpaidCount > 0) " ($unpaidCount)" else ""
+                    UtangFilter.PAID -> if (paidCount > 0) " ($paidCount)" else ""
+                    UtangFilter.ALL -> ""
+                }
+                FilterChip(
+                    selected = activeFilter == filter,
+                    onClick = { activeFilter = filter },
+                    label = {
+                        Text(
+                            text = "${filter.label}$countSuffix",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    modifier = Modifier.testTag("utang_filter_${filter.name.lowercase()}")
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         if (debtorLedgers.isEmpty()) {
             EmptyState(
@@ -194,10 +258,20 @@ fun UtangScreen(
         } else if (filtered.isEmpty()) {
             EmptyState(
                 icon = Icons.Rounded.Search,
-                title = "No matching debtor",
-                subtitle = "Try a different name or clear your search.",
-                actionLabel = "Clear Search",
-                onAction = { onSearchChange("") },
+                title = when (activeFilter) {
+                    UtangFilter.UNPAID -> "No unpaid accounts"
+                    UtangFilter.PAID -> "No settled accounts yet"
+                    UtangFilter.ALL -> "No matching debtor"
+                },
+                subtitle = when (activeFilter) {
+                    UtangFilter.UNPAID -> "All utang accounts are settled!"
+                    else -> "Try a different name, filter, or clear your search."
+                },
+                actionLabel = if (searchQuery.isNotEmpty() || activeFilter != UtangFilter.ALL) "Show All" else null,
+                onAction = {
+                    activeFilter = UtangFilter.ALL
+                    onSearchChange("")
+                },
                 modifier = Modifier
                     .weight(1f)
                     .padding(bottom = bottomNavInset)
@@ -205,80 +279,34 @@ fun UtangScreen(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = bottomNavInset),
+                contentPadding = PaddingValues(bottom = bottomNavInset + 16.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(filtered, key = { it.debtor.id }) { ledger ->
-                    val latestItemPreview = ledger.entries.firstOrNull()?.items
-                        ?.joinToString(", ") { "${it.qty}× ${it.productNameSnapshot.ifBlank { "Item" }}" }
-                        ?.takeIf { it.isNotBlank() }
+                items(unpaidFiltered, key = { it.debtor.id }) { ledger ->
+                    DebtorLedgerCard(
+                        ledger = ledger,
+                        timeFmt = timeFmt,
+                        muted = false,
+                        onClick = { selectedDebtorId = ledger.debtor.id }
+                    )
+                }
 
-                    HigCard(
-                        onClick = { selectedDebtorId = ledger.debtor.id },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("debtor_card_${ledger.debtor.id}")
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = ledger.debtor.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (ledger.isPaidOff) {
-                                        StatusBadge(
-                                            text = "PAID",
-                                            containerColor = StoreTheme.semantics.profitContainer,
-                                            contentColor = StoreTheme.semantics.profit
-                                        )
-                                    } else {
-                                        StatusBadge(
-                                            text = "${ledger.entries.size} ${if (ledger.entries.size == 1) "entry" else "entries"}",
-                                            containerColor = StoreTheme.semantics.warningContainer,
-                                            contentColor = StoreTheme.semantics.warning
-                                        )
-                                    }
-                                }
-                                MoneyText(
-                                    cents = ledger.balanceCents,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (ledger.isPaidOff) StoreTheme.semantics.profit else StoreTheme.semantics.danger
-                                )
-                            }
-
-                            if (latestItemPreview != null) {
-                                Text(
-                                    text = "Latest: $latestItemPreview",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Text(
-                                text = "Updated ${timeFmt.format(Date(ledger.lastActivityMillis))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (paidFiltered.isNotEmpty()) {
+                    if (activeFilter == UtangFilter.ALL || unpaidFiltered.isEmpty()) {
+                        item(key = "settled_history_header") {
+                            SectionHeader(
+                                title = "Settled History",
+                                modifier = Modifier.padding(top = if (unpaidFiltered.isNotEmpty()) 6.dp else 0.dp)
                             )
                         }
+                    }
+                    items(paidFiltered, key = { it.debtor.id }) { ledger ->
+                        DebtorLedgerCard(
+                            ledger = ledger,
+                            timeFmt = timeFmt,
+                            muted = activeFilter != UtangFilter.PAID,
+                            onClick = { selectedDebtorId = ledger.debtor.id }
+                        )
                     }
                 }
             }
@@ -293,6 +321,88 @@ fun UtangScreen(
                 onRecordPayment(ledger.debtor.id, ledger.debtor.name, amountCents, note)
             }
         )
+    }
+}
+
+@Composable
+private fun DebtorLedgerCard(
+    ledger: DebtorLedgerSummary,
+    timeFmt: SimpleDateFormat,
+    muted: Boolean,
+    onClick: () -> Unit
+) {
+    val latestItemPreview = ledger.entries.firstOrNull()?.items
+        ?.joinToString(", ") { "${it.qty}× ${it.productNameSnapshot.ifBlank { "Item" }}" }
+        ?.takeIf { it.isNotBlank() }
+
+    HigCard(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = if (muted) 0.72f else 1f }
+            .testTag("debtor_card_${ledger.debtor.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = ledger.debtor.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (ledger.isPaidOff) {
+                        StatusBadge(
+                            text = "PAID",
+                            containerColor = StoreTheme.semantics.profitContainer,
+                            contentColor = StoreTheme.semantics.profit
+                        )
+                    } else {
+                        StatusBadge(
+                            text = "${ledger.entries.size} ${if (ledger.entries.size == 1) "entry" else "entries"}",
+                            containerColor = StoreTheme.semantics.warningContainer,
+                            contentColor = StoreTheme.semantics.warning
+                        )
+                    }
+                }
+                MoneyText(
+                    cents = ledger.balanceCents,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (ledger.isPaidOff) StoreTheme.semantics.profit else StoreTheme.semantics.danger
+                )
+            }
+
+            if (latestItemPreview != null) {
+                Text(
+                    text = "Latest: $latestItemPreview",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Text(
+                text = "Updated ${timeFmt.format(Date(ledger.lastActivityMillis))}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

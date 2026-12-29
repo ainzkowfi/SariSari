@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -44,12 +48,20 @@ import com.example.ui.theme.StoreTheme
 fun DebtorPickerDialog(
     debtorLedgers: List<DebtorLedgerSummary>,
     onPick: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    allowCreateNew: Boolean = false,
+    initialName: String = ""
 ) {
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(debtorLedgers, query) {
-        if (query.isBlank()) debtorLedgers
-        else debtorLedgers.filter { it.debtor.name.contains(query.trim(), ignoreCase = true) }
+    var query by remember(initialName) { mutableStateOf(initialName) }
+    val trimmedQuery = query.trim()
+    val filtered = remember(debtorLedgers, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) debtorLedgers
+        else debtorLedgers.filter { it.debtor.name.contains(trimmedQuery, ignoreCase = true) }
+    }
+    val hasExactMatch = remember(debtorLedgers, trimmedQuery) {
+        trimmedQuery.isNotEmpty() && debtorLedgers.any {
+            it.debtor.normalizedName == trimmedQuery.lowercase()
+        }
     }
 
     Dialog(
@@ -86,11 +98,13 @@ fun DebtorPickerDialog(
                     }
                 }
 
-                if (debtorLedgers.isNotEmpty()) {
+                if (allowCreateNew || debtorLedgers.isNotEmpty()) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search debtor name") },
+                        placeholder = {
+                            Text(if (allowCreateNew) "Search or type new customer name" else "Search debtor name")
+                        },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -100,27 +114,69 @@ fun DebtorPickerDialog(
                             }
                         },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (allowCreateNew && trimmedQuery.isNotEmpty()) {
+                                    onPick(trimmedQuery)
+                                }
+                            }
+                        ),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("debtor_picker_input")
                     )
+                }
+
+                if (allowCreateNew && trimmedQuery.isNotEmpty() && !hasExactMatch) {
+                    Surface(
+                        onClick = { onPick(trimmedQuery) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = StoreTheme.semantics.brandContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("use_new_debtor_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Use \"$trimmedQuery\"",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 if (filtered.isEmpty()) {
                     Text(
                         text = if (debtorLedgers.isEmpty()) {
-                            "No saved debtors yet. Type a new name to create one."
+                            "No saved debtors yet. Type a new name above to create one."
                         } else {
-                            "No debtor matches \"$query\"."
+                            "No saved debtor matches \"$trimmedQuery\"."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp)
+                        modifier = Modifier.padding(vertical = 20.dp)
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(280.dp)
+                            .height(260.dp)
                     ) {
                         items(filtered, key = { it.debtor.id }) { ledger ->
                             Surface(

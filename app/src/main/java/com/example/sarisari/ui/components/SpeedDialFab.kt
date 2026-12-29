@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +70,13 @@ fun SpeedDialOverlay(
     mainFabContentDescription: String,
     bottomInset: Dp,
     endPadding: Dp = 24.dp,
+    mainFabSize: Dp = 48.dp,
+    mainFabShape: Shape = RoundedCornerShape(16.dp),
+    mainFabContainerColor: Color = MaterialTheme.colorScheme.surface,
+    mainFabContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    mainFabBorder: BorderStroke? = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+    mainFabElevation: Dp = 3.dp,
+    mainFabIcon: ImageVector = Icons.Rounded.MoreHoriz,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -134,6 +142,7 @@ fun SpeedDialOverlay(
                             action = action,
                             progress = itemProgress,
                             slideOffsetPx = slideOffsetPx,
+                            endBadgePadding = ((mainFabSize - 36.dp) / 2).coerceAtLeast(6.dp),
                             onClick = {
                                 onExpandedChange(false)
                                 action.onClick()
@@ -143,17 +152,16 @@ fun SpeedDialOverlay(
                 }
             }
 
-            // 48.dp secondary menu trigger using MoreHoriz (morphing cleanly to Close)
             Surface(
                 onClick = { onExpandedChange(!expanded) },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                shape = mainFabShape,
+                color = mainFabContainerColor,
+                contentColor = mainFabContentColor,
+                border = mainFabBorder,
                 tonalElevation = 0.dp,
-                shadowElevation = if (expanded) 0.dp else 3.dp,
+                shadowElevation = if (expanded) 0.dp else mainFabElevation,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(mainFabSize)
                     .testTag(mainFabTestTag)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -166,9 +174,9 @@ fun SpeedDialOverlay(
                         label = "menuFabIcon"
                     ) { isOpen ->
                         Icon(
-                            imageVector = if (isOpen) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
+                            imageVector = if (isOpen) Icons.Rounded.Close else mainFabIcon,
                             contentDescription = if (isOpen) "Close actions" else mainFabContentDescription,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
@@ -182,6 +190,7 @@ private fun SpeedDialActionRow(
     action: SpeedDialAction,
     progress: Float,
     slideOffsetPx: Float,
+    endBadgePadding: Dp,
     onClick: () -> Unit
 ) {
     val clampedAlpha = progress.coerceIn(0f, 1f)
@@ -206,8 +215,7 @@ private fun SpeedDialActionRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            // 6.dp end padding centers the 36.dp icon badge straight above the 48.dp menu button center (24.dp)
-            modifier = Modifier.padding(start = 18.dp, end = 6.dp)
+            modifier = Modifier.padding(start = 18.dp, end = endBadgePadding)
         ) {
             Text(
                 text = action.label,

@@ -12,7 +12,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +54,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
 import kotlin.math.abs
 
@@ -65,10 +71,10 @@ data class FloatingNavItem(
 )
 
 /**
- * Apple-inspired floating segmented bottom navigation bar.
- * - Icons only (no labels)
- * - Floating frosted pill respecting navigationBarsPadding()
- * - Physics-based dual-spring liquid blob indicator that stretches toward its target and settles smoothly
+ * Floating segmented bottom navigation bar with:
+ * - Soft vertical bottom scrim gradient so scrolled items fade cleanly behind the pill
+ * - Concise 1-word labels below icons inside the floating frosted pill
+ * - Physics-based dual-spring liquid blob indicator
  */
 @Composable
 fun FloatingBlobNavBar(
@@ -91,23 +97,32 @@ fun FloatingBlobNavBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        PrimaryCanvas.copy(alpha = 0.85f),
+                        PrimaryCanvas
+                    )
+                )
+            )
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 360.dp)
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(68.dp)
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = 14.dp,
                     shape = CircleShape,
                     ambientColor = Color.Black.copy(alpha = 0.08f),
                     spotColor = Color.Black.copy(alpha = 0.12f)
                 ),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
             border = BorderStroke(0.75.dp, StoreTheme.semantics.divider.copy(alpha = 0.9f))
         ) {
             BoxWithConstraints(
@@ -116,8 +131,8 @@ fun FloatingBlobNavBar(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.96f),
-                                StoreTheme.semantics.cardSubtle.copy(alpha = 0.45f)
+                                Color.White.copy(alpha = 0.98f),
+                                StoreTheme.semantics.cardSubtle.copy(alpha = 0.35f)
                             )
                         )
                     )
@@ -178,7 +193,6 @@ fun FloatingBlobNavBar(
                         .background(StoreTheme.semantics.brandContainer)
                 )
 
-                // Icon-only segmented buttons
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -186,7 +200,7 @@ fun FloatingBlobNavBar(
                 ) {
                     items.forEachIndexed { index, item ->
                         val isSelected = index == safeIndex
-                        val iconTint by animateColorAsState(
+                        val itemTint by animateColorAsState(
                             targetValue = if (isSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -196,7 +210,7 @@ fun FloatingBlobNavBar(
                             label = "navTint_$index"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 0.96f,
+                            targetValue = if (isSelected) 1.06f else 0.96f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioLowBouncy,
                                 stiffness = Spring.StiffnessMediumLow
@@ -227,43 +241,60 @@ fun FloatingBlobNavBar(
                             contentAlignment = Alignment.Center
                         ) {
                             val iconVector = if (isSelected) item.selectedIcon else item.unselectedIcon
-                            if (item.badgeCount > 0) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ) {
-                                            Text(
-                                                text = item.badgeCount.coerceAtMost(99).toString(),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                if (item.badgeCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ) {
+                                                Text(
+                                                    text = item.badgeCount.coerceAtMost(99).toString(),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
                                         }
+                                    ) {
+                                        Icon(
+                                            imageVector = iconVector,
+                                            contentDescription = null,
+                                            tint = itemTint,
+                                            modifier = Modifier
+                                                .size(21.dp)
+                                                .graphicsLayer {
+                                                    scaleX = iconScale
+                                                    scaleY = iconScale
+                                                }
+                                        )
                                     }
-                                ) {
+                                } else {
                                     Icon(
                                         imageVector = iconVector,
                                         contentDescription = null,
-                                        tint = iconTint,
+                                        tint = itemTint,
                                         modifier = Modifier
-                                            .size(24.dp)
+                                            .size(21.dp)
                                             .graphicsLayer {
                                                 scaleX = iconScale
                                                 scaleY = iconScale
                                             }
                                     )
                                 }
-                            } else {
-                                Icon(
-                                    imageVector = iconVector,
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.contentDescription,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        letterSpacing = 0.sp
+                                    ),
+                                    color = itemTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

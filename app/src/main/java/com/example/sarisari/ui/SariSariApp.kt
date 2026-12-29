@@ -1,12 +1,10 @@
 package com.example.sarisari.ui
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,14 +23,13 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FloatingActionButton
@@ -44,7 +41,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,8 +51,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -82,9 +76,11 @@ import com.example.sarisari.ui.components.SpeedDialAction
 import com.example.sarisari.ui.components.SpeedDialOverlay
 import com.example.sarisari.ui.components.UpdateAvailableDialog
 import com.example.sarisari.ui.insights.InsightsScreen
+import com.example.sarisari.ui.insights.StoreSettingsSheet
 import com.example.sarisari.ui.inventory.ProductFormSheet
 import com.example.sarisari.ui.restock.RestockItemSheet
 import com.example.sarisari.ui.restock.ReturnSheet
+import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
 import com.example.sarisari.ui.utang.UtangScreen
@@ -123,29 +119,20 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val lowStock by viewModel.lowStockProducts.collectAsStateWithLifecycle()
     val cartLines by viewModel.cartLines.collectAsStateWithLifecycle()
     val debtorLedgers by viewModel.debtorLedgers.collectAsStateWithLifecycle()
-    val recentSales by viewModel.recentSales.collectAsStateWithLifecycle()
     val dailySalesGroups by viewModel.dailySalesGroups.collectAsStateWithLifecycle()
     val activeTicket by viewModel.activeTicket.collectAsStateWithLifecycle()
     val activeDailyTicket by viewModel.activeDailyTicket.collectAsStateWithLifecycle()
     val recentRestocks by viewModel.recentRestocks.collectAsStateWithLifecycle()
-    val pendingBo by viewModel.pendingSupplierReturns.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     val sellSearch by viewModel.sellSearch.collectAsStateWithLifecycle()
     val stockSearch by viewModel.stockSearch.collectAsStateWithLifecycle()
     val stockFilter by viewModel.stockFilter.collectAsStateWithLifecycle()
     val utangSearch by viewModel.utangSearch.collectAsStateWithLifecycle()
-    val insightsPeriod by viewModel.insightsPeriod.collectAsStateWithLifecycle()
 
-    val todaySummary by viewModel.todaySummary.collectAsStateWithLifecycle()
-    val weekSummary by viewModel.weekSummary.collectAsStateWithLifecycle()
-    val monthSummary by viewModel.monthSummary.collectAsStateWithLifecycle()
-    val weekChart by viewModel.weekChart.collectAsStateWithLifecycle()
-    val monthChart by viewModel.monthChart.collectAsStateWithLifecycle()
-
-    val todayFinancials by viewModel.todayFinancials.collectAsStateWithLifecycle()
-    val weekFinancials by viewModel.weekFinancials.collectAsStateWithLifecycle()
-    val monthFinancials by viewModel.monthFinancials.collectAsStateWithLifecycle()
+    val dailySummary by viewModel.dailySummary.collectAsStateWithLifecycle()
+    val monthlySummary by viewModel.monthlySummary.collectAsStateWithLifecycle()
+    val yearlySummary by viewModel.yearlySummary.collectAsStateWithLifecycle()
 
     val unknownBarcode by viewModel.unknownBarcodePrompt.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
@@ -158,8 +145,9 @@ fun SariSariApp(viewModel: StoreViewModel) {
     var restockingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var showReturnSheet by remember { mutableStateOf(false) }
     var returnForSale by remember { mutableStateOf<SaleEntity?>(null) }
-    var showRecentSalesSheet by remember { mutableStateOf(false) }
-    var fabExpanded by remember { mutableStateOf(false) }
+    var stockFabExpanded by remember { mutableStateOf(false) }
+    var showCurrentSale by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
@@ -239,7 +227,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val currentRoute = backStackEntry?.destination?.route ?: StoreTab.SELL.route
     val currentTabIndex = StoreTab.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val dateStamp = remember { SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) }
-    val stockBadgeCount = lowStock.size + pendingBo.size
+    val stockBadgeCount = lowStock.size
     val utangBadgeCount = remember(debtorLedgers) { debtorLedgers.count { it.balanceCents > 0L } }
 
     if (showScanner) {
@@ -273,16 +261,37 @@ fun SariSariApp(viewModel: StoreViewModel) {
         return
     }
 
+    LaunchedEffect(cartLines.isEmpty()) {
+        if (cartLines.isEmpty()) {
+            showCurrentSale = false
+        }
+    }
+
+    if (showCurrentSale && cartLines.isNotEmpty()) {
+        CurrentSaleScreen(
+            cartLines = cartLines,
+            debtorLedgers = debtorLedgers,
+            onIncrement = viewModel::addToCart,
+            onDecrement = viewModel::decrementFromCart,
+            onClear = viewModel::clearCart,
+            onCheckout = { paymentType, debtorName, tenderedCents ->
+                viewModel.checkout(paymentType, debtorName, tenderedCents)
+            },
+            onDismiss = { showCurrentSale = false }
+        )
+        return
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         val useNavRail = maxWidth >= 600.dp
-        val floatingBarInset = if (useNavRail) 24.dp else 104.dp
+        val floatingBarInset = if (useNavRail) 24.dp else 112.dp
 
         val navigateToTab: (StoreTab) -> Unit = { tab ->
-            fabExpanded = false
+            stockFabExpanded = false
             navController.navigate(tab.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                 launchSingleTop = true
@@ -306,22 +315,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
             }
         }
 
-        val showScanFab = currentRoute == StoreTab.SELL.route || currentRoute == StoreTab.STOCK.route
-        val isSellMenuOpen = currentRoute == StoreTab.SELL.route && fabExpanded
-        val blurRadius by animateDpAsState(
-            targetValue = if (isSellMenuOpen) 8.dp else 0.dp,
-            animationSpec = tween(durationMillis = 200),
-            label = "backdropBlur"
-        )
-        val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.dp) {
-            Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-        } else {
-            Modifier
-        }
+        val showSellScanFab = currentRoute == StoreTab.SELL.route
+        val showStockSpeedDialFab = currentRoute == StoreTab.STOCK.route
 
         val fabBottomInset by animateDpAsState(
             targetValue = if (currentRoute == StoreTab.SELL.route && cartLines.isNotEmpty()) {
-                floatingBarInset + 72.dp
+                floatingBarInset + 70.dp
             } else {
                 floatingBarInset
             },
@@ -333,7 +332,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(blurModifier)
                     .then(
                         if (useNavRail) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                         else Modifier.statusBarsPadding()
@@ -373,28 +371,14 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             storeName = settings.storeName,
                             products = products,
                             cartLines = cartLines,
-                            debtorLedgers = debtorLedgers,
-                            recentSales = recentSales,
-                            dailySalesGroups = dailySalesGroups,
                             searchQuery = sellSearch,
                             onSearchChange = viewModel::setSellSearch,
                             onAddToCart = viewModel::addToCart,
-                            onDecrementCart = viewModel::decrementFromCart,
-                            onClearCart = viewModel::clearCart,
-                            onCheckout = { paymentType, debtorName, tenderedCents ->
-                                viewModel.checkout(paymentType, debtorName, tenderedCents)
-                            },
+                            onOpenCurrentSale = { showCurrentSale = true },
                             onSetFavorite = viewModel::setFavorite,
-                            onOpenReturn = { sale ->
-                                returnForSale = sale
-                                showReturnSheet = true
-                            },
-                            onOpenTicketForSale = viewModel::openTicketForSale,
-                            onOpenDailyTicket = viewModel::openDailyTicket,
                             onOpenAddProduct = { showAddProductSheet = true },
                             onLoadStarterCatalog = viewModel::loadStarterCatalog,
-                            showRecentSheet = showRecentSalesSheet,
-                            onDismissRecentSheet = { showRecentSalesSheet = false },
+                            onOpenSettings = { showSettingsSheet = true },
                             bottomNavInset = floatingBarInset
                         )
                     }
@@ -403,17 +387,15 @@ fun SariSariApp(viewModel: StoreViewModel) {
                         StockScreen(
                             products = products,
                             lowStockProducts = lowStock,
-                            pendingBoLogs = pendingBo,
                             recentRestocks = recentRestocks,
                             searchQuery = stockSearch,
                             activeFilter = stockFilter,
                             onSearchChange = viewModel::setStockSearch,
                             onFilterChange = viewModel::setStockFilter,
                             onEditProduct = { editingProduct = it },
-                            onRestockProduct = { restockingProduct = it },
-                            onResolveBo = viewModel::resolveSupplierBo,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onLoadStarterCatalog = viewModel::loadStarterCatalog,
+                            onOpenSettings = { showSettingsSheet = true },
                             bottomNavInset = floatingBarInset
                         )
                     }
@@ -424,41 +406,22 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             searchQuery = utangSearch,
                             onSearchChange = viewModel::setUtangSearch,
                             onRecordPayment = viewModel::recordUtangPayment,
+                            onOpenSettings = { showSettingsSheet = true },
                             bottomNavInset = floatingBarInset
                         )
                     }
 
                     composable(StoreTab.INSIGHTS.route) {
-                        val activeSummary = when (insightsPeriod) {
-                            InsightsPeriod.TODAY -> todaySummary
-                            InsightsPeriod.WEEK -> weekSummary
-                            InsightsPeriod.MONTH -> monthSummary
-                        }
-                        val activeFinancials = when (insightsPeriod) {
-                            InsightsPeriod.TODAY -> todayFinancials
-                            InsightsPeriod.WEEK -> weekFinancials
-                            InsightsPeriod.MONTH -> monthFinancials
-                        }
-                        val activeChart = if (insightsPeriod == InsightsPeriod.MONTH) monthChart else weekChart
-
                         InsightsScreen(
-                            period = insightsPeriod,
-                            summary = activeSummary,
-                            financials = activeFinancials,
-                            chartPoints = activeChart,
+                            dailySalesCents = dailySummary.totalSalesCents,
+                            monthlySalesCents = monthlySummary.totalSalesCents,
+                            yearlySalesCents = yearlySummary.totalSalesCents,
                             dailySalesGroups = dailySalesGroups,
-                            settings = settings,
-                            updateState = updateState,
-                            onPeriodChange = viewModel::setInsightsPeriod,
                             onOpenDailyTicket = viewModel::openDailyTicket,
-                            onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
-                            onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
-                            onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
-                            onUpdateStoreName = viewModel::updateStoreName,
-                            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
-                            onOpenUpdateDialog = viewModel::openUpdateDialog,
-                            onToggleBeep = viewModel::setBeepEnabled,
-                            onToggleVibration = viewModel::setVibrationEnabled,
+                            onNoSalesDateTapped = { dateLabel ->
+                                viewModel.notify("No sales on $dateLabel")
+                            },
+                            onOpenSettings = { showSettingsSheet = true },
                             bottomNavInset = floatingBarInset
                         )
                     }
@@ -470,33 +433,25 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .then(blurModifier)
                     .navigationBarsPadding()
-                    .padding(bottom = if (useNavRail) 16.dp else 92.dp, start = 16.dp, end = 16.dp)
+                    .padding(bottom = if (useNavRail) 16.dp else 100.dp, start = 16.dp, end = 16.dp)
             )
 
-            // Apple-inspired floating icon-only segmented bottom navbar with physics-based blob
+            // Floating labeled segmented bottom navbar with vertical scrim fade
             if (!useNavRail) {
                 FloatingBlobNavBar(
                     items = navItems,
                     selectedIndex = currentTabIndex,
                     onSelect = { idx -> navigateToTab(StoreTab.entries[idx]) },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .then(blurModifier)
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
 
-            // Dedicated 1-tap Scan Barcode FAB on both Sell & Stock (sits behind the dim/blur scrim when Sell menu opens)
-            if (showScanFab) {
+            // Single primary Barcode Scanner FAB on Sell
+            if (showSellScanFab) {
                 FloatingActionButton(
                     onClick = {
-                        fabExpanded = false
-                        scannerMode = if (currentRoute == StoreTab.SELL.route) {
-                            ScannerMode.SELL
-                        } else {
-                            ScannerMode.RESTOCK
-                        }
+                        scannerMode = ScannerMode.SELL
                         showScanner = true
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -508,83 +463,55 @@ fun SariSariApp(viewModel: StoreViewModel) {
                     ),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .then(blurModifier)
                         .padding(end = 20.dp, bottom = fabBottomInset)
                         .size(56.dp)
-                        .testTag(if (currentRoute == StoreTab.SELL.route) "sell_scan_fab" else "stock_scan_fab")
+                        .testTag("sell_scan_fab")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.QrCodeScanner,
-                        contentDescription = if (currentRoute == StoreTab.SELL.route) {
-                            "Scan barcode to sell"
-                        } else {
-                            "Scan barcode to restock or add"
-                        },
+                        contentDescription = "Scan barcode to sell",
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
 
-            // Stock secondary 1-tap button directly above Scan Barcode: New Product
-            if (currentRoute == StoreTab.STOCK.route) {
-                Surface(
-                    onClick = { showAddProductSheet = true },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 3.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 24.dp, bottom = fabBottomInset + 68.dp)
-                        .size(48.dp)
-                        .testTag("stock_fab_add")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PostAdd,
-                            contentDescription = "Add new product",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-
-            // Sell secondary MoreHoriz expandable menu (History & Return) with full-screen dimmed + blurred overlay
-            if (currentRoute == StoreTab.SELL.route) {
-                val sellMenuActions = listOf(
-                    SpeedDialAction(
-                        label = "History",
-                        icon = Icons.Rounded.History,
-                        iconTint = MaterialTheme.colorScheme.onSurface,
-                        iconContainerColor = StoreTheme.semantics.cardSubtle,
-                        testTag = "sell_fab_history",
-                        contentDescription = "Sales history and daily ticket",
-                        onClick = { showRecentSalesSheet = true }
-                    ),
-                    SpeedDialAction(
-                        label = "Return",
-                        icon = Icons.Rounded.Undo,
-                        iconTint = StoreTheme.semantics.warning,
-                        iconContainerColor = StoreTheme.semantics.warningContainer,
-                        testTag = "sell_fab_return",
-                        contentDescription = "Return, exchange or BO",
-                        onClick = {
-                            returnForSale = null
-                            showReturnSheet = true
-                        }
-                    )
-                )
-
+            // Two-option FAB on Stock: 1) Scan Barcode, 2) Add Manually
+            if (showStockSpeedDialFab) {
                 SpeedDialOverlay(
-                    expanded = fabExpanded,
-                    actions = sellMenuActions,
-                    mainFabTestTag = "sell_fab_main",
-                    mainFabContentDescription = "More sell actions",
-                    bottomInset = fabBottomInset + 68.dp,
-                    endPadding = 24.dp,
-                    onExpandedChange = { fabExpanded = it }
+                    expanded = stockFabExpanded,
+                    actions = listOf(
+                        SpeedDialAction(
+                            label = "Scan Barcode",
+                            icon = Icons.Rounded.QrCodeScanner,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconContainerColor = StoreTheme.semantics.brandContainer,
+                            testTag = "stock_fab_scan",
+                            onClick = {
+                                scannerMode = ScannerMode.RESTOCK
+                                showScanner = true
+                            }
+                        ),
+                        SpeedDialAction(
+                            label = "Add Manually",
+                            icon = Icons.Rounded.PostAdd,
+                            iconTint = MaterialTheme.colorScheme.onSurface,
+                            iconContainerColor = StoreTheme.semantics.cardSubtle,
+                            testTag = "stock_fab_manual_add",
+                            onClick = { showAddProductSheet = true }
+                        )
+                    ),
+                    mainFabTestTag = "stock_fab_main",
+                    mainFabContentDescription = "Add or scan stock",
+                    bottomInset = fabBottomInset,
+                    endPadding = 20.dp,
+                    mainFabSize = 56.dp,
+                    mainFabShape = RoundedCornerShape(18.dp),
+                    mainFabContainerColor = MaterialTheme.colorScheme.primary,
+                    mainFabContentColor = MaterialTheme.colorScheme.onPrimary,
+                    mainFabBorder = null,
+                    mainFabElevation = 4.dp,
+                    mainFabIcon = Icons.Rounded.Add,
+                    onExpandedChange = { stockFabExpanded = it }
                 )
             }
         }
@@ -629,18 +556,18 @@ fun SariSariApp(viewModel: StoreViewModel) {
     if (showAddProductSheet) {
         ProductFormSheet(
             onDismiss = { showAddProductSheet = false },
-            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, unitsPerPack, cost, price, stock, reorder, fav, imagePath ->
                 viewModel.saveProduct(
                     existing = null,
                     name = name,
                     barcode = barcode,
-                    category = category,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,
                     stockQty = stock,
                     reorderThreshold = reorder,
                     isFavorite = fav,
+                    imagePath = imagePath,
                     onSaved = { showAddProductSheet = false }
                 )
             }
@@ -656,18 +583,18 @@ fun SariSariApp(viewModel: StoreViewModel) {
                     editingProduct = null
                 }
             },
-            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, unitsPerPack, cost, price, stock, reorder, fav, imagePath ->
                 viewModel.saveProduct(
                     existing = prod,
                     name = name,
                     barcode = barcode,
-                    category = category,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,
                     stockQty = stock,
                     reorderThreshold = reorder,
                     isFavorite = fav,
+                    imagePath = imagePath,
                     onSaved = { editingProduct = null }
                 )
             }
@@ -680,18 +607,18 @@ fun SariSariApp(viewModel: StoreViewModel) {
             prefillBarcode = code,
             isUnknownBarcodeMode = true,
             onDismiss = { viewModel.dismissUnknownBarcode() },
-            onSave = { name, barcode, category, unitsPerPack, cost, price, stock, reorder, fav ->
+            onSave = { name, barcode, unitsPerPack, cost, price, stock, reorder, fav, imagePath ->
                 viewModel.saveProduct(
                     existing = null,
                     name = name,
                     barcode = barcode,
-                    category = category,
                     unitsPerPack = unitsPerPack,
                     costPriceCents = cost,
                     sellingPriceCents = price,
                     stockQty = stock,
                     reorderThreshold = reorder,
                     isFavorite = fav,
+                    imagePath = imagePath,
                     addToCartAfterSave = scannerMode == ScannerMode.SELL
                 )
             }
@@ -730,6 +657,22 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 showReturnSheet = false
                 returnForSale = null
             }
+        )
+    }
+
+    if (showSettingsSheet) {
+        StoreSettingsSheet(
+            settings = settings,
+            updateState = updateState,
+            onSaveStoreName = viewModel::updateStoreName,
+            onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+            onOpenUpdateDialog = viewModel::openUpdateDialog,
+            onToggleBeep = viewModel::setBeepEnabled,
+            onToggleVibration = viewModel::setVibrationEnabled,
+            onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
+            onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
+            onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
+            onDismiss = { showSettingsSheet = false }
         )
     }
 }
