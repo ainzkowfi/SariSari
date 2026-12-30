@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
@@ -94,6 +96,7 @@ fun SellScreen(
     onOpenAddProduct: () -> Unit,
     onLoadStarterCatalog: () -> Unit,
     onOpenSettings: () -> Unit,
+    lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
@@ -266,6 +269,7 @@ fun SellScreen(
                         QuickTapProductCard(
                             product = product,
                             qtyInCart = cartQtyById[product.id] ?: 0,
+                            lowStockThreshold = lowStockThreshold,
                             onTap = { onAddToCart(product) }
                         )
                     }
@@ -354,9 +358,10 @@ fun SellScreen(
 private fun QuickTapProductCard(
     product: ProductEntity,
     qtyInCart: Int,
+    lowStockThreshold: Int = 5,
     onTap: () -> Unit
 ) {
-    val isLow = product.stockQty <= product.reorderThreshold
+    val isLow = product.stockQty <= lowStockThreshold
     val isOut = product.stockQty <= 0
     val imageFile = remember(product.imagePath) {
         product.imagePath?.let { File(it) }?.takeIf { it.exists() }
@@ -372,10 +377,10 @@ private fun QuickTapProductCard(
             else -> StoreTheme.semantics.cardSubtle
         },
         border = BorderStroke(
-            width = 2.dp,
+            width = if (isOut) 1.5.dp else 2.dp,
             color = when {
                 qtyInCart > 0 -> MaterialTheme.colorScheme.primary
-                isOut -> StoreTheme.semantics.danger.copy(alpha = 0.45f)
+                isOut -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                 else -> StoreTheme.semantics.divider
             }
         ),
@@ -385,116 +390,116 @@ private fun QuickTapProductCard(
             .testTag("product_tile_${product.id}")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Layer 1: Full-bleed product photo OR centered generalized product icon placeholder
-            if (showPhoto) {
-                AsyncImage(
-                    model = imageFile,
-                    contentDescription = product.name,
-                    contentScale = ContentScale.Crop,
-                    onError = { imageFailed = true },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 52.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Inventory2,
-                        contentDescription = null,
-                        tint = if (isOut) {
-                            StoreTheme.semantics.danger.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
-                        },
-                        modifier = Modifier.size(44.dp)
+            // Dimmed product card content wrapper when out of stock
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (isOut) 0.45f else 1f)
+            ) {
+                // Layer 1: Full-bleed product photo OR centered generalized product icon placeholder
+                if (showPhoto) {
+                    AsyncImage(
+                        model = imageFile,
+                        contentDescription = product.name,
+                        contentScale = ContentScale.Crop,
+                        onError = { imageFailed = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Inventory2,
+                            contentDescription = null,
+                            tint = if (isOut) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+                            },
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
+                }
+
+                // Layer 2: Smooth bottom dark scrim gradient (photo cards only)
+                if (showPhoto) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.70f)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.35f to InkPrimary.copy(alpha = 0.36f),
+                                    0.72f to InkPrimary.copy(alpha = 0.80f),
+                                    1.0f to InkPrimary.copy(alpha = 0.92f)
+                                )
+                            )
                     )
                 }
-            }
 
-            // Layer 2: Soft clay wash over out-of-stock photos so cashiers avoid accidental taps
-            if (isOut && showPhoto) {
-                Box(
+                // Layer 3: Bottom text block (name, bold peso price, remaining stock)
+                Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(StoreTheme.semantics.danger.copy(alpha = 0.22f))
-                )
-            }
-
-            // Layer 3: Smooth bottom dark scrim gradient (photo cards only)
-            if (showPhoto) {
-                Box(
-                    modifier = Modifier
+                        .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .fillMaxHeight(0.70f)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.35f to InkPrimary.copy(alpha = 0.36f),
-                                0.72f to InkPrimary.copy(alpha = 0.80f),
-                                1.0f to InkPrimary.copy(alpha = 0.92f)
-                            )
-                        )
-                )
-            }
-
-            // Layer 4: Bottom text block (name, bold peso price, remaining stock)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = product.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = when {
-                        showPhoto -> Color.White
-                        isOut -> StoreTheme.semantics.danger
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    MoneyText(
-                        cents = product.sellingPriceCents,
-                        style = CardPriceStyle,
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.titleSmall,
                         color = when {
                             showPhoto -> Color.White
                             isOut -> StoreTheme.semantics.danger
-                            else -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
                         },
-                        modifier = Modifier.weight(1f, fill = false)
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "${product.stockQty} left",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFeatureSettings = "tnum",
-                            fontWeight = if (showPhoto) FontWeight.Medium else FontWeight.Normal
-                        ),
-                        color = when {
-                            showPhoto && isOut -> StoreTheme.semantics.dangerContainer
-                            showPhoto && isLow -> StoreTheme.semantics.warningContainer
-                            showPhoto -> Color.White.copy(alpha = 0.88f)
-                            isOut -> StoreTheme.semantics.danger
-                            isLow -> StoreTheme.semantics.warning
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        MoneyText(
+                            cents = product.sellingPriceCents,
+                            style = CardPriceStyle,
+                            color = when {
+                                showPhoto -> Color.White
+                                isOut -> StoreTheme.semantics.danger
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "${product.stockQty} left",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum",
+                                fontWeight = if (showPhoto) FontWeight.Medium else FontWeight.Normal
+                            ),
+                            color = when {
+                                showPhoto && isOut -> StoreTheme.semantics.dangerContainer
+                                showPhoto && isLow -> StoreTheme.semantics.warningContainer
+                                showPhoto -> Color.White.copy(alpha = 0.88f)
+                                isOut -> StoreTheme.semantics.danger
+                                isLow -> StoreTheme.semantics.warning
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
                 }
             }
+
+
 
             // Layer 5a: Floating top-left status pill & pinned star indicator
             Row(
@@ -504,17 +509,8 @@ private fun QuickTapProductCard(
                     .align(Alignment.TopStart)
                     .padding(10.dp)
             ) {
-                when {
-                    isOut -> StatusBadge(
-                        text = "OUT",
-                        containerColor = if (showPhoto) {
-                            StoreTheme.semantics.danger
-                        } else {
-                            StoreTheme.semantics.danger.copy(alpha = 0.14f)
-                        },
-                        contentColor = if (showPhoto) Color.White else StoreTheme.semantics.danger
-                    )
-                    isLow -> StatusBadge(
+                if (!isOut && isLow) {
+                    StatusBadge(
                         text = "LOW",
                         containerColor = StoreTheme.semantics.warningContainer,
                         contentColor = StoreTheme.semantics.warning
@@ -523,7 +519,7 @@ private fun QuickTapProductCard(
                 if (product.isFavorite && product.barcode != null) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = Color.White.copy(alpha = if (isOut) 0.72f else 0.92f),
                         shadowElevation = if (showPhoto) 2.dp else 0.dp,
                         modifier = Modifier.size(22.dp)
                     ) {
@@ -560,6 +556,34 @@ private fun QuickTapProductCard(
                     }
                 }
             }
+
+            // Full-card subtle gray cover + emphasized centered pill when out of stock
+            if (isOut) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f))
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = StoreTheme.semantics.danger,
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Text(
+                        text = "Out of Stock",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -592,18 +616,7 @@ private fun ManageQuickTapSheet(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = "Quick-Tap Grid", style = MaterialTheme.typography.titleLarge)
-                if (products.isNotEmpty()) {
-                    TextButton(onClick = onAddNewProduct) {
-                        Text("+ New")
-                    }
-                }
-            }
+            Text(text = "Quick-Tap Grid", style = MaterialTheme.typography.titleLarge)
             Text(
                 text = "Items without a SKU appear automatically. Pin any barcode item below to add it too.",
                 style = MaterialTheme.typography.bodyMedium,

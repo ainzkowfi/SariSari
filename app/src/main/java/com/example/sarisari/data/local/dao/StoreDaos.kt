@@ -7,14 +7,11 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
-import com.example.sarisari.data.local.ReturnCondition
-import com.example.sarisari.data.local.ReturnType
 import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
@@ -70,9 +67,6 @@ interface ProductDao {
     @Query("SELECT COUNT(*) FROM restock_logs WHERE productId = :productId")
     suspend fun countRestockLogs(productId: Long): Int
 
-    @Query("SELECT COUNT(*) FROM return_logs WHERE productId = :productId")
-    suspend fun countReturnLogs(productId: Long): Int
-
     @Query("DELETE FROM products")
     suspend fun deleteAll()
 }
@@ -127,15 +121,20 @@ interface SaleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSaleItems(items: List<SaleItemEntity>)
 
-    @Query("UPDATE products SET stockQty = stockQty - :qty WHERE id = :productId")
-    suspend fun deductStock(productId: Long, qty: Int)
+    @Query("UPDATE products SET stockQty = stockQty - :qty WHERE id = :productId AND stockQty >= :qty")
+    suspend fun deductStockIfAvailable(productId: Long, qty: Int): Int
 
     @Transaction
     suspend fun recordSale(sale: SaleEntity, items: List<SaleItemEntity>): Long {
         val saleId = insertSale(sale)
         val linkedItems = items.map { it.copy(saleId = saleId) }
         insertSaleItems(linkedItems)
-        linkedItems.forEach { deductStock(it.productId, it.qty) }
+        linkedItems.forEach { item ->
+            val updated = deductStockIfAvailable(item.productId, item.qty)
+            if (updated == 0) {
+                throw IllegalStateException("Not enough stock for ${item.productNameSnapshot}")
+            }
+        }
         return saleId
     }
 
@@ -247,64 +246,5 @@ interface RestockDao {
     fun observeTotalRestockCost(startMillis: Long, endMillis: Long): Flow<Long>
 
     @Query("DELETE FROM restock_logs")
-    suspend fun deleteAll()
-}
-
-@Dao
-interface ReturnDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertReturn(log: ReturnLogEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(logs: List<ReturnLogEntity>)
-
-    @Query("UPDATE products SET stockQty = stockQty + :delta WHERE id = :productId")
-    suspend fun adjustStock(productId: Long, delta: Int)
-
-    @Query("UPDATE return_logs SET resolved = 1 WHERE id = :returnId")
-    suspend fun markResolved(returnId: Long)
-
-    @Transaction
-    suspend fun recordReturn(
-        log: ReturnLogEntity,
-        exchangeNewProductId: Long? = null,
-        exchangeNewQty: Int = 0
-    ) {
-        insertReturn(log)
-        when {
-            log.type == ReturnType.SUPPLIER_BO -> {
-                adjustStock(log.productId, -log.qty)
-            }
-            log.type == ReturnType.CUSTOMER_EXCHANGE -> {
-                if (log.condition == ReturnCondition.RESELLABLE) {
-                    adjustStock(log.productId, log.qty)
-                }
-                if (exchangeNewProductId != null && exchangeNewQty > 0) {
-                    adjustStock(exchangeNewProductId, -exchangeNewQty)
-                }
-            }
-            log.condition == ReturnCondition.RESELLABLE -> {
-                adjustStock(log.productId, log.qty)
-            }
-        }
-    }
-
-    @Query("""
-        SELECT COALESCE(SUM(refundAmountCents), 0)
-        FROM return_logs
-        WHERE type = 'CUSTOMER_REFUND' AND timestamp BETWEEN :startMillis AND :endMillis
-    """)
-    fun observeCashRefunds(startMillis: Long, endMillis: Long): Flow<Long>
-
-    @Query("SELECT * FROM return_logs WHERE resolved = 0 ORDER BY timestamp DESC")
-    fun observePendingSupplierReturns(): Flow<List<ReturnLogEntity>>
-
-    @Query("SELECT * FROM return_logs ORDER BY timestamp DESC LIMIT :limit")
-    fun observeRecentReturns(limit: Int = 50): Flow<List<ReturnLogEntity>>
-
-    @Query("SELECT * FROM return_logs ORDER BY timestamp DESC")
-    suspend fun getAllSnapshot(): List<ReturnLogEntity>
-
-    @Query("DELETE FROM return_logs")
     suspend fun deleteAll()
 }

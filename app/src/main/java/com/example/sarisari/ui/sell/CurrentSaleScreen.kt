@@ -1,16 +1,30 @@
 package com.example.sarisari.ui.sell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,8 +39,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.PeopleOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,16 +53,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,28 +84,22 @@ import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.repository.CartLine
 import com.example.sarisari.ui.DebtorLedgerSummary
+import com.example.sarisari.ui.RemovedCartItem
 import com.example.sarisari.ui.components.DebtorPickerDialog
+import com.example.sarisari.ui.components.MaxKeypadCents
 import com.example.sarisari.ui.components.MoneyText
+import com.example.sarisari.ui.components.PhilippineDenominationsCents
+import com.example.sarisari.ui.components.PosNumericKeypad
 import com.example.sarisari.ui.components.QtyStepper
+import com.example.sarisari.ui.components.QuickKeyAction
+import com.example.sarisari.ui.components.SummaryAmountCard
+import com.example.sarisari.ui.components.applyKeypadDigit
+import com.example.sarisari.ui.components.formatCentsForKeypad
 import com.example.ui.theme.StoreTheme
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val PosPaymentOptions = listOf(PaymentType.CASH, PaymentType.UTANG)
-private val BillDenominationsCents = listOf(2000L, 5000L, 10000L, 20000L, 50000L, 100000L)
-
-private sealed interface QuickKeyAction {
-    val label: String
-    val highlighted: Boolean
-
-    data class Exact(override val label: String = "Exact", override val highlighted: Boolean) : QuickKeyAction
-    data class Zero(override val label: String = "₱0", override val highlighted: Boolean) : QuickKeyAction
-    data class Bill(val cents: Long, override val highlighted: Boolean) : QuickKeyAction {
-        override val label: String = "₱${cents / 100L}"
-    }
-    data object Clear : QuickKeyAction {
-        override val label: String = "Clear"
-        override val highlighted: Boolean = false
-    }
-}
 
 /**
  * Full-screen grocery POS checkout page with a strictly locked bottom dock.
@@ -90,9 +109,13 @@ private sealed interface QuickKeyAction {
 @Composable
 fun CurrentSaleScreen(
     cartLines: List<CartLine>,
+    pendingUndo: RemovedCartItem?,
     debtorLedgers: List<DebtorLedgerSummary>,
     onIncrement: (ProductEntity) -> Unit,
     onDecrement: (Long) -> Unit,
+    onRemove: (Long) -> Unit,
+    onUndoRemove: () -> Unit,
+    onDismissUndo: () -> Unit,
     onClear: () -> Unit,
     onCheckout: (PaymentType, String?, Long?) -> Unit,
     onDismiss: () -> Unit
@@ -107,11 +130,8 @@ fun CurrentSaleScreen(
     val totalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
     val totalItems = remember(cartLines) { cartLines.sumOf { it.qty } }
     val typedTenderedCents = remember(tenderedText) { parsePesoToCents(tenderedText) }
-
-    // Return to Sell cleanly if the cart becomes empty (e.g. decremented final item)
-    LaunchedEffect(cartLines.isEmpty()) {
-        if (cartLines.isEmpty()) onDismiss()
-    }
+    var displayedUndo by remember { mutableStateOf<RemovedCartItem?>(null) }
+    if (pendingUndo != null) displayedUndo = pendingUndo
 
     // Dynamic Cash/Utang awareness: whenever an amount is entered, < total switches to Utang
     // and >= total switches to Cash. Blank input preserves the cashier's chosen toggle.
@@ -137,14 +157,14 @@ fun CurrentSaleScreen(
         typedTenderedCents - totalCents
     } else null
 
-    val utangDownpaymentCents = if (paymentType == PaymentType.UTANG) {
+    val utangCashPaidCents = if (paymentType == PaymentType.UTANG) {
         (typedTenderedCents ?: 0L).coerceAtLeast(0L)
     } else 0L
-    val utangBalanceCents = (totalCents - utangDownpaymentCents).coerceAtLeast(0L)
+    val utangBalanceCents = (totalCents - utangCashPaidCents).coerceAtLeast(0L)
 
     val effectiveTenderedCents = when (paymentType) {
         PaymentType.CASH -> typedTenderedCents ?: totalCents
-        PaymentType.UTANG -> utangDownpaymentCents
+        PaymentType.UTANG -> utangCashPaidCents
         PaymentType.GCASH -> typedTenderedCents ?: totalCents
     }
 
@@ -238,72 +258,138 @@ fun CurrentSaleScreen(
 
             // ── Band 2: Flexible Receipt Product List (weight(1f)) ──────────
             // Expands/scrolls within remaining space; never shifts Band 3 below.
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+            // Undo banner overlays the top of Band 2 right below the header divider.
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "ITEM",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "QTY · LINE TOTAL",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
-
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(bottom = 12.dp),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("current_sale_receipt_list")
+                                .fillMaxWidth()
+                                .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(cartLines, key = { it.product.id }) { line ->
-                                ReceiptLineRow(
-                                    line = line,
-                                    onDecrement = { onDecrement(line.product.id) },
-                                    onIncrement = { onIncrement(line.product) }
-                                )
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = StoreTheme.semantics.divider,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                )
-                            }
-                        }
-
-                        if (canScrollMore) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(22.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, MaterialTheme.colorScheme.surface)
-                                        )
-                                    )
+                            Text(
+                                text = "ITEM",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "QTY · LINE TOTAL",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
+
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (cartLines.isEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ShoppingBag,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = "Item removed",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "Tap Undo above to restore it",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    state = listState,
+                                    contentPadding = PaddingValues(bottom = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("current_sale_receipt_list")
+                                ) {
+                                    items(cartLines, key = { it.product.id }) { line ->
+                                        SafeSwipeToDeleteRow(
+                                            onRemove = { onRemove(line.product.id) },
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .testTag("receipt_item_swipe_${line.product.id}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                            ) {
+                                                ReceiptLineRow(
+                                                    line = line,
+                                                    onDecrement = { onDecrement(line.product.id) },
+                                                    onIncrement = { onIncrement(line.product) }
+                                                )
+                                                HorizontalDivider(
+                                                    thickness = 0.5.dp,
+                                                    color = StoreTheme.semantics.divider,
+                                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (canScrollMore) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(22.dp)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, MaterialTheme.colorScheme.surface)
+                                                )
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = pendingUndo != null,
+                    enter = slideInVertically(animationSpec = tween(200)) { -it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(animationSpec = tween(180)) { -it } + fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    displayedUndo?.let { removed ->
+                        UndoRemovalBanner(
+                            removed = removed,
+                            onUndo = onUndoRemove,
+                            onDismiss = onDismissUndo
+                        )
                     }
                 }
             }
@@ -357,6 +443,7 @@ fun CurrentSaleScreen(
                             shortCents = shortCents,
                             debtorName = debtorName,
                             matchingDebtor = matchingDebtor,
+                            utangCashPaidCents = utangCashPaidCents,
                             utangBalanceCents = utangBalanceCents,
                             profitColor = StoreTheme.semantics.profit,
                             warningColor = StoreTheme.semantics.warning,
@@ -404,137 +491,44 @@ fun CurrentSaleScreen(
                                 }
                             }
 
-                            // Same fixed 68dp slot for Cash read-only display OR Utang debtor button
-                            if (paymentType == PaymentType.CASH) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(
-                                        width = 1.5.dp,
-                                        color = if (isShortCash) StoreTheme.semantics.warning else MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1.05f)
-                                        .height(68.dp)
-                                        .testTag("cash_tendered_input")
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.SpaceBetween,
-                                        horizontalAlignment = Alignment.End
-                                    ) {
-                                        Text(
-                                            text = "CASH RECEIVED",
-                                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = if (tenderedText.isEmpty()) "₱0.00" else "₱$tenderedText",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                                            color = if (tenderedText.isEmpty()) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                            // Unified fixed 68dp right-aligned card for both Cash and Utang
+                            val isUtangMode = paymentType == PaymentType.UTANG
+                            val trimmedDebtor = debtorName.trim()
+                            val creditLabel = if (utangCashPaidCents > 0L) "Kulang" else "Utang"
+                            val cardLabel = if (isUtangMode) {
+                                if (trimmedDebtor.isNotEmpty()) "Customer ($creditLabel) - $trimmedDebtor" else "Customer ($creditLabel)"
                             } else {
-                                Surface(
-                                    onClick = { showDebtorPicker = true },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (debtorName.isBlank()) {
-                                        StoreTheme.semantics.warningContainer
-                                    } else {
-                                        StoreTheme.semantics.brandContainer
-                                    },
-                                    border = BorderStroke(
-                                        width = 1.5.dp,
-                                        color = if (debtorName.isBlank()) {
-                                            StoreTheme.semantics.warning.copy(alpha = 0.6f)
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1.05f)
-                                        .height(68.dp)
-                                        .testTag("open_debtor_picker_button")
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = if (tenderedText.isNotEmpty()) "UTANG · DP" else "CUSTOMER (UTANG)",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    letterSpacing = 0.3.sp,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = if (debtorName.isBlank()) {
-                                                    StoreTheme.semantics.warning
-                                                } else {
-                                                    MaterialTheme.colorScheme.primary
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            if (tenderedText.isNotEmpty()) {
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(
-                                                    text = "₱$tenderedText",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontFeatureSettings = "tnum"
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PeopleOutline,
-                                                contentDescription = null,
-                                                tint = if (debtorName.isBlank()) {
-                                                    StoreTheme.semantics.warning
-                                                } else {
-                                                    MaterialTheme.colorScheme.primary
-                                                },
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = debtorName.ifBlank { "Select name" },
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = if (debtorName.isBlank()) {
-                                                    StoreTheme.semantics.warning
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
+                                "Cash Received"
                             }
+                            val cardContainer = when {
+                                isUtangMode && trimmedDebtor.isEmpty() -> StoreTheme.semantics.warningContainer
+                                isUtangMode -> StoreTheme.semantics.brandContainer
+                                else -> MaterialTheme.colorScheme.background
+                            }
+                            val cardBorderColor = when {
+                                isUtangMode && trimmedDebtor.isEmpty() -> StoreTheme.semantics.warning.copy(alpha = 0.65f)
+                                isUtangMode -> MaterialTheme.colorScheme.primary
+                                isShortCash -> StoreTheme.semantics.warning
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            val cardLabelColor = when {
+                                isUtangMode && trimmedDebtor.isEmpty() -> StoreTheme.semantics.warning
+                                isUtangMode -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            SummaryAmountCard(
+                                label = cardLabel,
+                                amountText = if (tenderedText.isEmpty()) "₱0.00" else "₱$tenderedText",
+                                isPlaceholder = tenderedText.isEmpty(),
+                                containerColor = cardContainer,
+                                borderColor = cardBorderColor,
+                                labelColor = cardLabelColor,
+                                onClick = if (isUtangMode) ({ showDebtorPicker = true }) else null,
+                                modifier = Modifier
+                                    .weight(1.05f)
+                                    .height(68.dp)
+                                    .testTag(if (isUtangMode) "open_debtor_picker_button" else "cash_tendered_input")
+                            )
                         }
 
                         // Slot C: Fixed 4-Column Keypad + Quick Bills (210dp)
@@ -570,8 +564,11 @@ fun CurrentSaleScreen(
                             onQuickKey = { action ->
                                 val next = when (action) {
                                     is QuickKeyAction.Exact -> formatCentsForKeypad(totalCents)
-                                    is QuickKeyAction.Zero -> ""
-                                    is QuickKeyAction.Bill -> (action.cents / 100L).toString()
+                                    is QuickKeyAction.Bill -> {
+                                        val currentCents = parsePesoToCents(tenderedText) ?: 0L
+                                        val updatedCents = (currentCents + action.cents).coerceAtMost(MaxKeypadCents)
+                                        formatCentsForKeypad(updatedCents)
+                                    }
                                     QuickKeyAction.Clear -> ""
                                 }
                                 tenderedText = next
@@ -587,17 +584,27 @@ fun CurrentSaleScreen(
                         )
 
                         // Slot D: Fixed Single-Line Confirm Button (52dp)
-                        val needsDebtorFirst = effectiveIsUtang && debtorName.isBlank()
+                        val isCartEmpty = cartLines.isEmpty()
+                        val hasInsufficientStock = cartLines.any { it.product.stockQty <= 0 || it.qty > it.product.stockQty }
+                        val needsDebtorFirst = !isCartEmpty && !hasInsufficientStock && effectiveIsUtang && debtorName.isBlank()
                         val buttonLabel = when {
+                            isCartEmpty ->
+                                "No items in sale"
+                            hasInsufficientStock ->
+                                "Adjust Over-Stock Items to Continue"
                             paymentType == PaymentType.UTANG && debtorName.isBlank() ->
-                                "Select Customer to Save"
+                                if (utangCashPaidCents > 0L) {
+                                    "Assign Customer · Kulang ${utangBalanceCents.toPesoString()}"
+                                } else {
+                                    "Select Customer to Save"
+                                }
                             isShortCash && debtorName.isBlank() ->
-                                "Assign Debtor · Short ${shortCents.toPesoString()}"
+                                "Assign Customer · Kulang ${shortCents.toPesoString()}"
                             isShortCash ->
-                                "Paid ${effectiveTenderedCents.toPesoString()} + Utang ${shortCents.toPesoString()}"
+                                "Paid ${effectiveTenderedCents.toPesoString()} · Kulang ${shortCents.toPesoString()}"
                             paymentType == PaymentType.UTANG ->
-                                if (utangDownpaymentCents > 0L) {
-                                    "DP ${utangDownpaymentCents.toPesoString()} + Utang ${utangBalanceCents.toPesoString()}"
+                                if (utangCashPaidCents > 0L) {
+                                    "Paid ${utangCashPaidCents.toPesoString()} · Kulang ${utangBalanceCents.toPesoString()}"
                                 } else {
                                     "Save to Utang · ${totalCents.toPesoString()}"
                                 }
@@ -616,9 +623,9 @@ fun CurrentSaleScreen(
                                         if (effectiveIsUtang) debtorName.trim() else null,
                                         effectiveTenderedCents
                                     )
-                                    onDismiss()
                                 }
                             },
+                            enabled = !isCartEmpty && !hasInsufficientStock,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -658,20 +665,37 @@ private fun ReceiptLineRow(
     onDecrement: () -> Unit,
     onIncrement: () -> Unit
 ) {
-    Column(
+    val atStockLimit = line.qty >= line.product.stockQty
+    val isOverStock = line.product.stockQty <= 0 || line.qty > line.product.stockQty
+    val unitPriceNote = when {
+        line.product.stockQty <= 0 -> "Out of stock"
+        isOverStock -> "Only ${line.product.stockQty} left"
+        atStockLimit -> "${line.product.sellingPriceCents.toPesoString()} / pc · Max"
+        else -> "${line.product.sellingPriceCents.toPesoString()} / pc"
+    }
+    val unitPriceColor = when {
+        isOverStock -> StoreTheme.semantics.danger
+        atStockLimit -> StoreTheme.semantics.warning
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .height(64.dp)
+            .padding(start = 12.dp, end = 4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(top = 6.dp, end = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = line.product.name,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -680,24 +704,35 @@ private fun ReceiptLineRow(
             Spacer(Modifier.width(10.dp))
             MoneyText(
                 cents = line.lineTotalCents,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${line.product.sellingPriceCents.toPesoString()} / pc",
+                text = unitPriceNote,
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = unitPriceColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             QtyStepper(
                 qty = line.qty,
                 onDecrement = onDecrement,
-                onIncrement = onIncrement
+                onIncrement = onIncrement,
+                maxValue = line.product.stockQty.coerceAtLeast(0)
             )
         }
     }
@@ -752,125 +787,6 @@ private fun PosPaymentSegmentedToggle(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun PosNumericKeypad(
-    quickKeys: List<QuickKeyAction>,
-    onDigit: (String) -> Unit,
-    onBackspace: () -> Unit,
-    onClear: () -> Unit,
-    onQuickKey: (QuickKeyAction) -> Unit
-) {
-    val digitRows = listOf(
-        listOf("1", "2", "3"),
-        listOf("4", "5", "6"),
-        listOf("7", "8", "9"),
-        listOf(".", "0", "⌫")
-    )
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        digitRows.forEachIndexed { rowIndex, rowKeys ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                rowKeys.forEach { key ->
-                    if (key == "⌫") {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = StoreTheme.semantics.cardSubtle,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    role = Role.Button,
-                                    onClick = onBackspace,
-                                    onLongClick = onClear
-                                )
-                                .testTag("keypad_backspace")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                    contentDescription = "Backspace (hold to clear)",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            onClick = { onDigit(key) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = StoreTheme.semantics.cardSubtle,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .testTag("keypad_${if (key == ".") "dot" else key}")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = key,
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val quickAction = quickKeys.getOrElse(rowIndex) { QuickKeyAction.Clear }
-                Surface(
-                    onClick = { onQuickKey(quickAction) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (quickAction.highlighted) {
-                        StoreTheme.semantics.brandContainer
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (quickAction.highlighted) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            StoreTheme.semantics.divider
-                        }
-                    ),
-                    modifier = Modifier
-                        .weight(1.1f)
-                        .fillMaxSize()
-                        .testTag("keypad_quick_$rowIndex")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = quickAction.label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = if (quickAction.highlighted) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 private fun buildQuickKeyColumn(
     paymentType: PaymentType,
     totalCents: Long,
@@ -879,24 +795,25 @@ private fun buildQuickKeyColumn(
 ): List<QuickKeyAction> {
     return if (paymentType == PaymentType.CASH) {
         val exactHighlighted = isBlank || typedTenderedCents == totalCents
-        val bills = BillDenominationsCents
-            .filter { it > totalCents }
-            .take(3)
-            .map { QuickKeyAction.Bill(it, highlighted = typedTenderedCents == it) }
+        val higherBills = PhilippineDenominationsCents.filter { it > totalCents }.take(2)
+        val bills = if (higherBills.size == 2) {
+            higherBills
+        } else {
+            val fallback = PhilippineDenominationsCents
+                .filterNot { it in higherBills }
+                .takeLast(2 - higherBills.size)
+            (higherBills + fallback).sorted()
+        }
         buildList {
             add(QuickKeyAction.Exact(highlighted = exactHighlighted))
-            addAll(bills)
-            while (size < 4) add(QuickKeyAction.Clear)
+            bills.forEach { add(QuickKeyAction.Bill(it)) }
+            add(QuickKeyAction.Clear)
         }
     } else {
-        val partialBills = BillDenominationsCents
-            .filter { it < totalCents }
-            .take(2)
-            .map { QuickKeyAction.Bill(it, highlighted = typedTenderedCents == it) }
+        val lowerBills = PhilippineDenominationsCents.filter { it < totalCents }.takeLast(3)
         buildList {
-            add(QuickKeyAction.Zero(highlighted = isBlank || (typedTenderedCents ?: 0L) == 0L))
-            addAll(partialBills)
-            while (size < 4) add(QuickKeyAction.Clear)
+            lowerBills.forEach { add(QuickKeyAction.Bill(it)) }
+            add(QuickKeyAction.Clear)
         }
     }
 }
@@ -909,6 +826,7 @@ private fun resolveStatusLine(
     shortCents: Long,
     debtorName: String,
     matchingDebtor: DebtorLedgerSummary?,
+    utangCashPaidCents: Long,
     utangBalanceCents: Long,
     profitColor: Color,
     warningColor: Color,
@@ -918,39 +836,294 @@ private fun resolveStatusLine(
         paymentType == PaymentType.CASH && isBlank ->
             "Tap keypad or Exact" to mutedColor
         paymentType == PaymentType.CASH && isShortCash ->
-            "Short ${shortCents.toPesoString()} · Utang" to warningColor
+            "Kulang ${shortCents.toPesoString()}" to warningColor
         paymentType == PaymentType.CASH && changeCents == 0L ->
             "Exact cash" to profitColor
         paymentType == PaymentType.CASH && changeCents != null && changeCents > 0L ->
             "Change ${changeCents.toPesoString()}" to profitColor
         paymentType == PaymentType.UTANG && debtorName.isBlank() ->
-            "Pick a customer name" to warningColor
+            if (utangCashPaidCents > 0L) {
+                "Kulang ${utangBalanceCents.toPesoString()} · Pick customer" to warningColor
+            } else {
+                "Pick a customer name" to warningColor
+            }
         paymentType == PaymentType.UTANG && matchingDebtor != null ->
-            "New bal ${(matchingDebtor.balanceCents + utangBalanceCents).toPesoString()}" to warningColor
+            if (utangCashPaidCents > 0L) {
+                "Kulang ${utangBalanceCents.toPesoString()} · Bal ${(matchingDebtor.balanceCents + utangBalanceCents).toPesoString()}" to warningColor
+            } else {
+                "New bal ${(matchingDebtor.balanceCents + utangBalanceCents).toPesoString()}" to warningColor
+            }
         paymentType == PaymentType.UTANG ->
-            "Adds ${utangBalanceCents.toPesoString()} to Utang" to warningColor
+            if (utangCashPaidCents > 0L) {
+                "Kulang ${utangBalanceCents.toPesoString()}" to warningColor
+            } else {
+                "Adds ${utangBalanceCents.toPesoString()} to Utang" to warningColor
+            }
         else -> "" to mutedColor
     }
 }
 
-private fun applyKeypadDigit(current: String, key: String): String {
-    if (key == ".") {
-        if (current.contains(".")) return current
-        return if (current.isEmpty()) "0." else "$current."
+/**
+ * Deliberate two-way swipe-to-delete row that ignores short high-velocity flicks.
+ * Deletion arms strictly when dragged past 50% of row width, firing one subtle
+ * haptic tick and popping the delete icon. Dragging back below 50% disarms cleanly.
+ */
+@Composable
+private fun SafeSwipeToDeleteRow(
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val latestOnRemove by rememberUpdatedState(onRemove)
+    val offsetX = remember { Animatable(0f) }
+    var rowWidthPx by remember { mutableFloatStateOf(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var wasArmed by remember { mutableStateOf(false) }
+
+    val thresholdPx = rowWidthPx * 0.50f
+    val isArmed = thresholdPx > 0f && abs(offsetX.value) >= thresholdPx
+    val isDragging = abs(offsetX.value) > 0.5f
+    val isSwipingRight = offsetX.value >= 0f
+
+    LaunchedEffect(isArmed) {
+        if (isArmed && !wasArmed && !isDismissing) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        wasArmed = isArmed
     }
-    if (current.contains(".")) {
-        val decimals = current.substringAfter(".")
-        if (decimals.length >= 2) return current
-        return current + key
+
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isArmed -> StoreTheme.semantics.danger
+            isDragging -> StoreTheme.semantics.dangerContainer
+            else -> MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(durationMillis = 140),
+        label = "swipe_bg_color"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isArmed) MaterialTheme.colorScheme.onError else StoreTheme.semantics.danger,
+        animationSpec = tween(durationMillis = 140),
+        label = "swipe_icon_tint"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = when {
+            isArmed -> 1.2f
+            isDragging -> 0.88f
+            else -> 0.72f
+        },
+        animationSpec = spring(
+            dampingRatio = 0.55f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "swipe_icon_scale"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { rowWidthPx = it.width.toFloat() }
+            .clip(RoundedCornerShape(0.dp))
+    ) {
+        Box(
+            contentAlignment = if (isSwipingRight) Alignment.CenterStart else Alignment.CenterEnd,
+            modifier = Modifier
+                .matchParentSize()
+                .background(bgColor)
+                .padding(horizontal = 20.dp)
+        ) {
+            if (isDragging) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Remove item",
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .scale(iconScale)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offsetX.value }
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(label = "Remove item") {
+                            if (!isDismissing) {
+                                isDismissing = true
+                                latestOnRemove()
+                            }
+                            true
+                        }
+                    )
+                }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    enabled = !isDismissing,
+                    state = rememberDraggableState { delta ->
+                        scope.launch {
+                            val maxDrag = if (rowWidthPx > 0f) rowWidthPx else 1000f
+                            val next = (offsetX.value + delta).coerceIn(-maxDrag, maxDrag)
+                            offsetX.snapTo(next)
+                        }
+                    },
+                    onDragStopped = {
+                        // Ignore velocity flicks below the 50% distance threshold.
+                        if (thresholdPx > 0f && abs(offsetX.value) >= thresholdPx) {
+                            isDismissing = true
+                            val exitX = if (offsetX.value >= 0f) rowWidthPx else -rowWidthPx
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = exitX,
+                                    animationSpec = tween(durationMillis = 160)
+                                )
+                                latestOnRemove()
+                            }
+                        } else {
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
+                            }
+                        }
+                    }
+                )
+        ) {
+            content()
+        }
     }
-    val next = if (current == "0") key else current + key
-    return if (next.length > 7) current else next
 }
 
-private fun formatCentsForKeypad(cents: Long): String {
-    return if (cents % 100L == 0L) {
-        (cents / 100L).toString()
-    } else {
-        "%.2f".format(cents / 100.0)
+@Composable
+private fun UndoRemovalBanner(
+    removed: RemovedCartItem,
+    onUndo: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val progress = remember(removed.token) { Animatable(1f) }
+    LaunchedEffect(removed.token) {
+        progress.snapTo(1f)
+        progress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 4000, easing = LinearEasing)
+        )
+    }
+
+    val scope = rememberCoroutineScope()
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val offsetY = remember(removed.token) { Animatable(0f) }
+    var bannerHeightPx by remember { mutableFloatStateOf(0f) }
+    val dismissAlpha = (1f + (offsetY.value / (bannerHeightPx.coerceAtLeast(1f) * 1.4f))).coerceIn(0.2f, 1f)
+
+    val qtySuffix = if (removed.qty > 1) " (×${removed.qty})" else ""
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { bannerHeightPx = it.height.toFloat() }
+            .graphicsLayer {
+                translationY = offsetY.value
+                alpha = dismissAlpha
+            }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta ->
+                    scope.launch {
+                        val next = (offsetY.value + delta).coerceIn(-bannerHeightPx.coerceAtLeast(220f), 18f)
+                        offsetY.snapTo(next)
+                    }
+                },
+                onDragStopped = { velocity ->
+                    val threshold = -(bannerHeightPx.coerceAtLeast(120f) * 0.35f)
+                    if (offsetY.value <= threshold || velocity < -600f) {
+                        scope.launch {
+                            offsetY.animateTo(
+                                targetValue = -bannerHeightPx.coerceAtLeast(180f),
+                                animationSpec = tween(durationMillis = 130)
+                            )
+                            latestOnDismiss()
+                        }
+                    } else {
+                        scope.launch {
+                            offsetY.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.78f,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+            .testTag("undo_remove_banner")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Removed ${removed.product.name}$qtySuffix",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.surface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onUndo,
+                    modifier = Modifier.testTag("undo_remove_button")
+                ) {
+                    Text(
+                        text = "Undo",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = StoreTheme.semantics.brandContainer
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.14f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.value.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .background(StoreTheme.semantics.brandContainer)
+                )
+            }
+        }
     }
 }
+

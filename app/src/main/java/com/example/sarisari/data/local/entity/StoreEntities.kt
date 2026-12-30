@@ -5,8 +5,6 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.sarisari.data.local.PaymentType
-import com.example.sarisari.data.local.ReturnCondition
-import com.example.sarisari.data.local.ReturnType
 
 @Entity(
     tableName = "products",
@@ -116,30 +114,5 @@ data class RestockLogEntity(
     val qtyAdded: Int,
     val totalCostCents: Long,
     val supplierNote: String? = null,
-    val timestamp: Long = System.currentTimeMillis()
-)
-
-@Entity(
-    tableName = "return_logs",
-    foreignKeys = [
-        ForeignKey(
-            entity = ProductEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["productId"],
-            onDelete = ForeignKey.RESTRICT
-        )
-    ],
-    indices = [Index("productId"), Index("saleId")]
-)
-data class ReturnLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val saleId: Long? = null,         // nullable for no-receipt returns
-    val productId: Long,
-    val qty: Int,
-    val refundAmountCents: Long,      // actual cash returned (0 for exchange / BO)
-    val condition: ReturnCondition,
-    val type: ReturnType,
-    val note: String? = null,
-    val resolved: Boolean = true,     // false for pending SUPPLIER_BO
     val timestamp: Long = System.currentTimeMillis()
 )

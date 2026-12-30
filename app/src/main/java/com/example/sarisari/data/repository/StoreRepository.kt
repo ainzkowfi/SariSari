@@ -4,15 +4,12 @@ import androidx.room.withTransaction
 import com.example.sarisari.data.backup.JsonBackupManager
 import com.example.sarisari.data.backup.RestoreSummary
 import com.example.sarisari.data.local.PaymentType
-import com.example.sarisari.data.local.ReturnCondition
-import com.example.sarisari.data.local.ReturnType
 import com.example.sarisari.data.local.StoreDatabase
 import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
@@ -36,7 +33,6 @@ class StoreRepository(private val db: StoreDatabase) {
     private val debtorDao = db.debtorDao()
     private val saleDao = db.saleDao()
     private val restockDao = db.restockDao()
-    private val returnDao = db.returnDao()
     private val backupManager = JsonBackupManager(db)
 
     val allProducts: Flow<List<ProductEntity>> = productDao.observeAll()
@@ -49,8 +45,6 @@ class StoreRepository(private val db: StoreDatabase) {
     val allSales: Flow<List<SaleEntity>> = saleDao.observeAllSales()
     val allSaleItems: Flow<List<SaleItemEntity>> = saleDao.observeAllSaleItems()
     val recentRestocks: Flow<List<RestockLogEntity>> = restockDao.observeRecentLogs(50)
-    val pendingSupplierReturns: Flow<List<ReturnLogEntity>> = returnDao.observePendingSupplierReturns()
-    val recentReturns: Flow<List<ReturnLogEntity>> = returnDao.observeRecentReturns(50)
 
     fun observeSummary(startMillis: Long, endMillis: Long): Flow<SalesSummary> =
         saleDao.observeSummary(startMillis, endMillis)
@@ -70,9 +64,6 @@ class StoreRepository(private val db: StoreDatabase) {
     fun observeTotalRestockCost(startMillis: Long, endMillis: Long): Flow<Long> =
         restockDao.observeTotalRestockCost(startMillis, endMillis)
 
-    fun observeCashRefunds(startMillis: Long, endMillis: Long): Flow<Long> =
-        returnDao.observeCashRefunds(startMillis, endMillis)
-
     suspend fun findByBarcode(barcode: String): ProductEntity? =
         productDao.findByBarcode(barcode)
 
@@ -90,8 +81,7 @@ class StoreRepository(private val db: StoreDatabase) {
 
     suspend fun deleteProduct(product: ProductEntity): DeleteProductResult {
         val refs = productDao.countSaleItems(product.id) +
-            productDao.countRestockLogs(product.id) +
-            productDao.countReturnLogs(product.id)
+            productDao.countRestockLogs(product.id)
         return if (refs > 0) {
             DeleteProductResult.BlockedByHistory(refs)
         } else {
@@ -181,13 +171,13 @@ class StoreRepository(private val db: StoreDatabase) {
             }
             val savedId = saleDao.recordSale(sale, items)
 
-            // Record the partial cash upfront so debtor's remaining balance equals totalAmount - partialCashCents
+            // Record cash paid upfront so debtor's remaining balance equals totalAmount - cashPaidCents
             if (effectivePaymentType == PaymentType.UTANG && resolvedDebtorId != null && partialCashCents > 0L) {
                 debtorDao.insertPayment(
                     UtangPaymentEntity(
                         debtorId = resolvedDebtorId,
                         amountCents = partialCashCents,
-                        note = "Partial cash paid at checkout (Ticket #$savedId)",
+                        note = "Cash paid at checkout (Ticket #$savedId)",
                         timestamp = now
                     )
                 )
@@ -232,36 +222,16 @@ class StoreRepository(private val db: StoreDatabase) {
         )
     }
 
-    suspend fun recordReturn(
-        saleId: Long?,
-        productId: Long,
-        qty: Int,
-        refundAmountCents: Long,
-        condition: ReturnCondition,
-        type: ReturnType,
-        note: String?,
-        exchangeNewProductId: Long? = null,
-        exchangeNewQty: Int = 0
-    ) {
-        val resolved = type != ReturnType.SUPPLIER_BO
-        returnDao.recordReturn(
-            log = ReturnLogEntity(
-                saleId = saleId,
-                productId = productId,
-                qty = qty,
-                refundAmountCents = refundAmountCents,
-                condition = condition,
-                type = type,
-                note = note?.takeIf { it.isNotBlank() },
-                resolved = resolved
-            ),
-            exchangeNewProductId = exchangeNewProductId,
-            exchangeNewQty = exchangeNewQty
-        )
+    suspend fun clearAllData() {
+        db.withTransaction {
+            saleDao.deleteAllSaleItems()
+            restockDao.deleteAll()
+            saleDao.deleteAllSales()
+            debtorDao.deleteAllPayments()
+            debtorDao.deleteAllDebtors()
+            productDao.deleteAll()
+        }
     }
-
-    suspend fun markSupplierBoResolved(returnId: Long) =
-        returnDao.markResolved(returnId)
 
     /**
      * Items without a SKU/barcode default to isFavorite = true so they

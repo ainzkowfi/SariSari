@@ -10,12 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.sarisari.data.local.dao.DebtorDao
 import com.example.sarisari.data.local.dao.ProductDao
 import com.example.sarisari.data.local.dao.RestockDao
-import com.example.sarisari.data.local.dao.ReturnDao
 import com.example.sarisari.data.local.dao.SaleDao
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
@@ -27,10 +25,9 @@ import com.example.sarisari.data.local.entity.UtangPaymentEntity
         SaleEntity::class,
         SaleItemEntity::class,
         UtangPaymentEntity::class,
-        RestockLogEntity::class,
-        ReturnLogEntity::class
+        RestockLogEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 @TypeConverters(StoreConverters::class)
@@ -39,7 +36,6 @@ abstract class StoreDatabase : RoomDatabase() {
     abstract fun debtorDao(): DebtorDao
     abstract fun saleDao(): SaleDao
     abstract fun restockDao(): RestockDao
-    abstract fun returnDao(): ReturnDao
 
     companion object {
         @Volatile
@@ -159,6 +155,12 @@ abstract class StoreDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS return_logs")
+            }
+        }
+
         fun getInstance(context: Context): StoreDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -166,7 +168,7 @@ abstract class StoreDatabase : RoomDatabase() {
                     StoreDatabase::class.java,
                     "sarisari_store.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

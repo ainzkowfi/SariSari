@@ -1,5 +1,7 @@
 package com.example.sarisari.ui.inventory
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -39,10 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.sarisari.data.local.ProductImageStorage
 import com.example.sarisari.data.local.dto.parsePesoToCents
@@ -70,6 +74,7 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,7 +105,6 @@ fun ProductFormSheet(
     var barcode by remember(existing, prefillBarcode) {
         mutableStateOf(prefillBarcode ?: existing?.barcode ?: "")
     }
-    var unitsPerPack by remember(existing) { mutableStateOf((existing?.unitsPerPack ?: 1).toString()) }
     var costText by remember(existing) {
         mutableStateOf(
             existing?.let { "%.2f".format(it.costPriceCents / 100.0) } ?: ""
@@ -112,16 +116,18 @@ fun ProductFormSheet(
         )
     }
     var stockText by remember(existing) { mutableStateOf((existing?.stockQty ?: 10).toString()) }
-    var reorderText by remember(existing) { mutableStateOf((existing?.reorderThreshold ?: 5).toString()) }
     var isFavorite by remember(existing) { mutableStateOf(existing?.isFavorite ?: false) }
     var imagePath by remember(existing) { mutableStateOf(existing?.imagePath) }
     var isSavingImage by remember { mutableStateOf(false) }
+    var cameraMessage by remember { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val newlyCreatedPaths = remember(existing) { mutableStateListOf<String>() }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            cameraMessage = null
             scope.launch {
                 isSavingImage = true
                 val savedPath = ProductImageStorage.saveFromUri(context, uri)
@@ -129,12 +135,86 @@ fun ProductFormSheet(
                 if (savedPath != null) {
                     newlyCreatedPaths.add(savedPath)
                     imagePath = savedPath
+                } else {
+                    cameraMessage = "Could not load selected photo"
                 }
             }
         }
     }
 
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val tempPath = pendingCameraPath
+        pendingCameraPath = null
+        val tempFile = tempPath?.let { File(it) }
+        if (success && tempFile != null && tempFile.exists()) {
+            cameraMessage = null
+            scope.launch {
+                isSavingImage = true
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    tempFile
+                )
+                val savedPath = ProductImageStorage.saveFromUri(context, uri)
+                tempFile.delete()
+                isSavingImage = false
+                if (savedPath != null) {
+                    newlyCreatedPaths.add(savedPath)
+                    imagePath = savedPath
+                } else {
+                    cameraMessage = "Could not save captured photo"
+                }
+            }
+        } else {
+            tempFile?.delete()
+        }
+    }
+
+    val launchCameraCapture: () -> Unit = {
+        try {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val tempFile = File(dir, "capture_${UUID.randomUUID()}.jpg")
+            pendingCameraPath = tempFile.absolutePath
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                tempFile
+            )
+            cameraMessage = null
+            takePictureLauncher.launch(contentUri)
+        } catch (_: Exception) {
+            pendingCameraPath = null
+            cameraMessage = "Camera is unavailable on this device"
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            cameraMessage = "Camera permission is needed to take a photo"
+        }
+    }
+
+    val requestCameraPhoto: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val dismissWithCleanup: () -> Unit = {
+        pendingCameraPath?.let { File(it).delete() }
+        pendingCameraPath = null
         newlyCreatedPaths.forEach { path ->
             ProductImageStorage.deleteIfInternal(context, path)
         }
@@ -151,11 +231,11 @@ fun ProductFormSheet(
         onSave(
             name.trim(),
             barcode.trim().takeIf { it.isNotEmpty() },
-            unitsPerPack.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+            existing?.unitsPerPack ?: 1,
             parsePesoToCents(costText) ?: 0L,
             parsePesoToCents(priceText) ?: 0L,
-            stockText.toIntOrNull() ?: 0,
-            reorderText.toIntOrNull() ?: 5,
+            if (existing == null) stockText.toIntOrNull() ?: 0 else existing.stockQty,
+            existing?.reorderThreshold ?: 5,
             isFavorite,
             chosenPath
         )
@@ -277,14 +357,54 @@ fun ProductFormSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (currentImageFile != null) "Shows on the right side of the stock card" else "Optional · Defaults to product icon",
+                        text = if (currentImageFile != null) "Shows on the right side of the stock card" else "Optional · Snap live or choose a photo",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (cameraMessage != null) {
+                        Text(
+                            text = cameraMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StoreTheme.semantics.danger
+                        )
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !isSavingImage) { requestCameraPhoto() }
+                                .testTag("take_product_photo_button")
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = StoreTheme.semantics.brandContainer,
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CameraAlt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = "Take Photo",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -299,40 +419,43 @@ fun ProductFormSheet(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = StoreTheme.semantics.brandContainer,
+                                color = StoreTheme.semantics.cardSubtle,
+                                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
                                 modifier = Modifier.height(40.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.AddPhotoAlternate,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                     Text(
-                                        text = if (currentImageFile != null) "Change" else "Choose Photo",
+                                        text = if (currentImageFile != null) "Change" else "Gallery",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
                         }
-
-                        if (currentImageFile != null && !isSavingImage) {
-                            TextButton(
-                                onClick = { imagePath = null },
-                                modifier = Modifier.testTag("remove_product_image_button")
-                            ) {
-                                Text(
-                                    text = "Remove",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = StoreTheme.semantics.danger
-                                )
-                            }
+                    }
+                    if (currentImageFile != null && !isSavingImage) {
+                        TextButton(
+                            onClick = {
+                                imagePath = null
+                                cameraMessage = null
+                            },
+                            modifier = Modifier.testTag("remove_product_image_button")
+                        ) {
+                            Text(
+                                text = "Remove photo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StoreTheme.semantics.danger
+                            )
                         }
                     }
                 }
@@ -430,96 +553,16 @@ fun ProductFormSheet(
             }
 
             if (existing == null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = stockText,
-                        onValueChange = { stockText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Starting stock") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("product_stock_input")
-                    )
-                    OutlinedTextField(
-                        value = reorderText,
-                        onValueChange = { reorderText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Low-stock alert") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("product_reorder_input")
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = stockText,
-                        onValueChange = { stockText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Stock (pcs)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("product_stock_input")
-                    )
-                    OutlinedTextField(
-                        value = reorderText,
-                        onValueChange = { reorderText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Low-stock alert") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("product_reorder_input")
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = unitsPerPack,
-                onValueChange = { unitsPerPack = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Pcs per pack/tray") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Pin to Quick-Tap Grid",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        text = "Shows on the Sell screen for 1-tap checkout",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = isFavorite,
-                    onCheckedChange = { isFavorite = it }
+                OutlinedTextField(
+                    value = stockText,
+                    onValueChange = { stockText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Starting stock") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_stock_input")
                 )
             }
 
@@ -529,11 +572,12 @@ fun ProductFormSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = { showDeleteConfirm = true },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = StoreTheme.semantics.danger
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StoreTheme.semantics.danger,
+                            contentColor = MaterialTheme.colorScheme.onError
                         ),
                         modifier = Modifier
                             .weight(1f)

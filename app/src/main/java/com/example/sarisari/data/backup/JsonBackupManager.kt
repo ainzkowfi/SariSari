@@ -2,14 +2,11 @@ package com.example.sarisari.data.backup
 
 import androidx.room.withTransaction
 import com.example.sarisari.data.local.PaymentType
-import com.example.sarisari.data.local.ReturnCondition
-import com.example.sarisari.data.local.ReturnType
 import com.example.sarisari.data.local.StoreDatabase
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
@@ -23,8 +20,7 @@ data class RestoreSummary(
     val productsRestored: Int,
     val salesRestored: Int,
     val debtorsRestored: Int,
-    val restocksRestored: Int,
-    val returnsRestored: Int
+    val restocksRestored: Int
 )
 
 class JsonBackupManager(private val db: StoreDatabase) {
@@ -36,10 +32,9 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val saleItems = db.saleDao().getAllSaleItemsSnapshot()
         val payments = db.debtorDao().getAllPaymentsSnapshot()
         val restocks = db.restockDao().getAllSnapshot()
-        val returns = db.returnDao().getAllSnapshot()
 
         val root = JSONObject().apply {
-            put("version", 8)
+            put("version", 9)
             put("exportedAt", System.currentTimeMillis())
             put("products", JSONArray().apply {
                 products.forEach { p ->
@@ -119,22 +114,6 @@ class JsonBackupManager(private val db: StoreDatabase) {
                     })
                 }
             })
-            put("returnLogs", JSONArray().apply {
-                returns.forEach { r ->
-                    put(JSONObject().apply {
-                        put("id", r.id)
-                        put("saleId", r.saleId ?: JSONObject.NULL)
-                        put("productId", r.productId)
-                        put("qty", r.qty)
-                        put("refundAmountCents", r.refundAmountCents)
-                        put("condition", r.condition.name)
-                        put("type", r.type.name)
-                        put("note", r.note ?: JSONObject.NULL)
-                        put("resolved", r.resolved)
-                        put("timestamp", r.timestamp)
-                    })
-                }
-            })
         }
         return root.toString(2)
     }
@@ -147,7 +126,6 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val saleItems = mutableListOf<SaleItemEntity>()
         val payments = mutableListOf<UtangPaymentEntity>()
         val restocks = mutableListOf<RestockLogEntity>()
-        val returns = mutableListOf<ReturnLogEntity>()
 
         root.optJSONArray("products")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -239,28 +217,11 @@ class JsonBackupManager(private val db: StoreDatabase) {
             }
         }
 
-        root.optJSONArray("returnLogs")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                returns += ReturnLogEntity(
-                    id = o.getLong("id"),
-                    saleId = if (o.isNull("saleId")) null else o.optLong("saleId"),
-                    productId = o.getLong("productId"),
-                    qty = o.getInt("qty"),
-                    refundAmountCents = o.getLong("refundAmountCents"),
-                    condition = ReturnCondition.valueOf(o.optString("condition", "RESELLABLE")),
-                    type = ReturnType.valueOf(o.optString("type", "CUSTOMER_REFUND")),
-                    note = o.optStringOrNull("note"),
-                    resolved = o.optBoolean("resolved", true),
-                    timestamp = o.getLong("timestamp")
-                )
-            }
-        }
+        // Legacy "returnLogs" array in older backups is intentionally ignored.
 
         db.withTransaction {
             db.saleDao().deleteAllSaleItems()
             db.restockDao().deleteAll()
-            db.returnDao().deleteAll()
             db.saleDao().deleteAllSales()
             db.debtorDao().deleteAllPayments()
             db.debtorDao().deleteAllDebtors()
@@ -272,15 +233,13 @@ class JsonBackupManager(private val db: StoreDatabase) {
             if (saleItems.isNotEmpty()) db.saleDao().insertSaleItems(saleItems)
             if (payments.isNotEmpty()) db.debtorDao().insertAllPayments(payments)
             if (restocks.isNotEmpty()) db.restockDao().insertAll(restocks)
-            if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
         }
 
         return RestoreSummary(
             productsRestored = products.size,
             salesRestored = sales.size,
             debtorsRestored = debtors.size,
-            restocksRestored = restocks.size,
-            returnsRestored = returns.size
+            restocksRestored = restocks.size
         )
     }
 

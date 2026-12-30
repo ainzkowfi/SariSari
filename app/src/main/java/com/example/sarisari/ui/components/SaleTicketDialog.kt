@@ -17,14 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,7 +42,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.sarisari.data.local.PaymentType
 import com.example.sarisari.data.local.dto.toPesoString
-import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.SaleTicketData
 import com.example.ui.theme.StoreTheme
@@ -55,7 +54,7 @@ fun SaleTicketDialog(
     storeName: String,
     ticket: SaleTicketData,
     onDismiss: () -> Unit,
-    onReturnSale: ((SaleEntity) -> Unit)? = null
+    onBack: (() -> Unit)? = null
 ) {
     val sale = ticket.sale
     val dateFmt = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()) }
@@ -70,7 +69,7 @@ fun SaleTicketDialog(
     val remainingUtangCents = if (isUtang) (sale.totalAmountCents - paidCents).coerceAtLeast(0L) else 0L
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onBack ?: onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
@@ -159,7 +158,7 @@ fun SaleTicketDialog(
                     )
                     StatusBadge(
                         text = if (isUtang && sale.debtorName != null) {
-                            if (paidCents > 0L) "SPLIT · ${sale.debtorName}" else "UTANG · ${sale.debtorName}"
+                            if (paidCents > 0L) "KULANG · ${sale.debtorName}" else "UTANG · ${sale.debtorName}"
                         } else if (sale.paymentType == PaymentType.GCASH) {
                             "CASH"
                         } else {
@@ -297,7 +296,7 @@ fun SaleTicketDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Added to Utang",
+                                    text = if (paidCents > 0L) "Kulang Balance" else "Added to Utang",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = StoreTheme.semantics.warning
                                 )
@@ -358,27 +357,24 @@ fun SaleTicketDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (onReturnSale != null) {
-                        TextButton(
-                            onClick = {
-                                onDismiss()
-                                onReturnSale(sale)
-                            },
+                    if (onBack != null) {
+                        OutlinedButton(
+                            onClick = onBack,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .height(48.dp)
-                                .testTag("ticket_return_button")
+                                .weight(0.9f)
+                                .height(50.dp)
+                                .testTag("ticket_back_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Undo,
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = null,
-                                tint = StoreTheme.semantics.warning,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Return",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = StoreTheme.semantics.warning
+                                text = "Back",
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
@@ -580,7 +576,7 @@ fun DailySalesTicketDialog(
                                 value = cashCollectedCents.toPesoString()
                             )
                             TicketMetaRow(
-                                label = "Remaining Utang",
+                                label = "Utang / Kulang",
                                 value = utangTotalCents.toPesoString()
                             )
                         }

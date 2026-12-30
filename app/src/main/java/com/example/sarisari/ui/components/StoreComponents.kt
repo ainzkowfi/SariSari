@@ -98,6 +98,8 @@ fun StatCard(
     iconBackground: Color = StoreTheme.semantics.brandContainer,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     valueStyle: TextStyle = KpiValueStyle,
+    labelStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier
 ) {
     HigCard(modifier = modifier) {
@@ -126,8 +128,8 @@ fun StatCard(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = labelStyle,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -178,8 +180,10 @@ fun QtyStepper(
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
     modifier: Modifier = Modifier,
-    minValue: Int = 0
+    minValue: Int = 0,
+    maxValue: Int = Int.MAX_VALUE
 ) {
+    val canIncrement = qty < maxValue
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -215,19 +219,29 @@ fun QtyStepper(
             textAlign = TextAlign.Center,
             modifier = Modifier.width(28.dp)
         )
-        IconButton(onClick = onIncrement) {
+        IconButton(
+            onClick = onIncrement,
+            enabled = canIncrement
+        ) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(
+                        if (canIncrement) MaterialTheme.colorScheme.primaryContainer
+                        else StoreTheme.semantics.cardSubtle
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = "Increase quantity",
                     modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = if (canIncrement) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    }
                 )
             }
         }

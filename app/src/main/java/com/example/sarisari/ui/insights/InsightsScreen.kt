@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -30,7 +32,9 @@ import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +61,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -132,6 +137,8 @@ fun InsightsScreen(
             icon = Icons.Rounded.Today,
             iconTint = MaterialTheme.colorScheme.primary,
             valueStyle = DisplayMoneyStyle,
+            labelStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            labelColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("insights_daily_sales_card")
@@ -505,6 +512,7 @@ fun StoreSettingsSheet(
     settings: StoreSettings,
     updateState: UpdateState,
     onSaveStoreName: (String) -> Unit,
+    onSaveLowStockThreshold: (Int) -> Unit,
     onCheckForUpdates: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onToggleBeep: (Boolean) -> Unit,
@@ -512,10 +520,13 @@ fun StoreSettingsSheet(
     onExportJson: () -> Unit,
     onRestoreJson: () -> Unit,
     onExportCsv: () -> Unit,
+    onClearAllData: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameText by remember(settings.storeName) { mutableStateOf(settings.storeName) }
+    var lowStockText by remember(settings.lowStockThreshold) { mutableStateOf(settings.lowStockThreshold.toString()) }
+    var showClearDataConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -542,6 +553,21 @@ fun StoreSettingsSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = lowStockText,
+                onValueChange = { lowStockText = it.filter { ch -> ch.isDigit() }.take(4) },
+                label = { Text("Low-stock alert (pcs)") },
+                supportingText = {
+                    Text("Flags items at or below this count as LOW across Sell and Stock")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_low_stock_input")
             )
 
             Row(
@@ -579,6 +605,7 @@ fun StoreSettingsSheet(
             Button(
                 onClick = {
                     onSaveStoreName(nameText)
+                    onSaveLowStockThreshold((lowStockText.toIntOrNull() ?: settings.lowStockThreshold).coerceAtLeast(0))
                     onDismiss()
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -721,6 +748,64 @@ fun StoreSettingsSheet(
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
+
+            SectionHeader(title = "Reset Store")
+            Text(
+                text = "Clear all products, sales, utang records, restock logs, and saved photos to start fresh. Store settings stay intact.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { showClearDataConfirm = true },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StoreTheme.semantics.danger,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("clear_all_data_button")
+            ) {
+                Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Clear All Data", style = MaterialTheme.typography.labelLarge)
+            }
         }
+    }
+
+    if (showClearDataConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearDataConfirm = false },
+            title = { Text("Clear all store data?") },
+            text = {
+                Text(
+                    "This permanently deletes all products, sales tickets, utang records, restock logs, and product photos. Consider saving a Backup first. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearDataConfirm = false
+                        onClearAllData()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StoreTheme.semantics.danger,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_all_data_button")
+                ) {
+                    Text("Clear Everything")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDataConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

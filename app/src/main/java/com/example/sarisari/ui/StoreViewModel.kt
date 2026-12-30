@@ -7,8 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.sarisari.data.local.PaymentType
 import com.example.sarisari.data.local.ProductImageStorage
-import com.example.sarisari.data.local.ReturnCondition
-import com.example.sarisari.data.local.ReturnType
 import com.example.sarisari.data.local.StoreDatabase
 import com.example.sarisari.data.local.StorePreferences
 import com.example.sarisari.data.local.StoreSettings
@@ -16,7 +14,6 @@ import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
-import com.example.sarisari.data.local.entity.ReturnLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
@@ -27,6 +24,8 @@ import com.example.sarisari.update.AppReleaseInfo
 import com.example.sarisari.update.AppUpdateManager
 import com.example.sarisari.update.UpdateState
 import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,17 +52,100 @@ data class PeriodFinancials(
     val cashSalesCents: Long = 0L,
     val gcashSalesCents: Long = 0L,
     val utangSalesCents: Long = 0L,
-    val cashRefundsCents: Long = 0L,
     val restockCostCents: Long = 0L
 ) {
     val totalSalesCents: Long get() = cashSalesCents + gcashSalesCents + utangSalesCents
-    val netAfterRestockCents: Long get() = totalSalesCents - cashRefundsCents - restockCostCents
+    val netAfterRestockCents: Long get() = totalSalesCents - restockCostCents
 }
 
 data class UtangEntryRecord(
     val sale: SaleEntity,
-    val items: List<SaleItemEntity>
-)
+    val items: List<SaleItemEntity>,
+    val cashPaidAtCheckoutCents: Long = 0L
+) {
+    val netDebtCents: Long
+        get() = (sale.totalAmountCents - cashPaidAtCheckoutCents).coerceAtLeast(0L)
+    val isKulang: Boolean
+        get() = cashPaidAtCheckoutCents > 0L && netDebtCents > 0L
+}
+
+private val TicketIdInNoteRegex = Regex("""\(Ticket #(\d+)\)""")
+
+internal fun isCheckoutCashPaidNote(note: String?): Boolean {
+    val trimmed = note?.trim().orEmpty()
+    return trimmed.startsWith("Cash paid at checkout", ignoreCase = true) ||
+        trimmed.startsWith("Partial cash paid at checkout", ignoreCase = true)
+}
+
+/**
+ * Pairs checkout upfront cash-paid records with their parent Kulang sales so each
+ * Kulang purchase appears as a single net-debt entry while follow-up Bayad rows remain
+ * separate. Unmatched payments are preserved as standalone Bayad rows so no peso is lost.
+ */
+internal fun buildDebtorLedgerSummary(
+    debtor: DebtorEntity,
+    rawSales: List<SaleEntity>,
+    rawPayments: List<UtangPaymentEntity>,
+    itemsBySale: Map<Long, List<SaleItemEntity>>
+): DebtorLedgerSummary {
+    val dSales = rawSales.sortedByDescending { it.timestamp }
+    val dPayments = rawPayments.sortedByDescending { it.timestamp }
+    val saleById = dSales.associateBy { it.id }
+
+    val pairedCashBySaleId = mutableMapOf<Long, Long>()
+    val pairedPaymentIds = mutableSetOf<Long>()
+
+    // Pass 1: Match explicitly by Ticket #ID in the payment note.
+    dPayments.forEach { payment ->
+        if (!isCheckoutCashPaidNote(payment.note) || payment.amountCents <= 0L) return@forEach
+        val ticketId = TicketIdInNoteRegex.find(payment.note.orEmpty())
+            ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: return@forEach
+        val sale = saleById[ticketId] ?: return@forEach
+        val current = pairedCashBySaleId[ticketId] ?: 0L
+        if (current + payment.amountCents <= sale.totalAmountCents) {
+            pairedCashBySaleId[ticketId] = current + payment.amountCents
+            pairedPaymentIds += payment.id
+        }
+    }
+
+    // Pass 2: Safe legacy fallback matching exact timestamp + tendered amount.
+    dPayments.forEach { payment ->
+        if (payment.id in pairedPaymentIds || !isCheckoutCashPaidNote(payment.note) || payment.amountCents <= 0L) {
+            return@forEach
+        }
+        val candidate = dSales.firstOrNull { sale ->
+            val current = pairedCashBySaleId[sale.id] ?: 0L
+            current == 0L &&
+                sale.timestamp == payment.timestamp &&
+                (sale.amountTenderedCents ?: 0L) == payment.amountCents &&
+                payment.amountCents < sale.totalAmountCents
+        } ?: return@forEach
+        pairedCashBySaleId[candidate.id] = payment.amountCents
+        pairedPaymentIds += payment.id
+    }
+
+    val entries = dSales.map { sale ->
+        UtangEntryRecord(
+            sale = sale,
+            items = itemsBySale[sale.id].orEmpty(),
+            cashPaidAtCheckoutCents = pairedCashBySaleId[sale.id] ?: 0L
+        )
+    }
+    val followUpPayments = dPayments.filterNot { it.id in pairedPaymentIds }
+    val totalUtang = entries.sumOf { it.netDebtCents }
+    val totalPaid = followUpPayments.sumOf { it.amountCents }
+    val lastSale = dSales.maxOfOrNull { it.timestamp } ?: 0L
+    val lastPayment = dPayments.maxOfOrNull { it.timestamp } ?: 0L
+
+    return DebtorLedgerSummary(
+        debtor = debtor,
+        totalUtangCents = totalUtang,
+        totalPaidCents = totalPaid,
+        entries = entries,
+        payments = followUpPayments,
+        lastActivityMillis = maxOf(debtor.updatedAt, lastSale, lastPayment)
+    )
+}
 
 data class DebtorLedgerSummary(
     val debtor: DebtorEntity,
@@ -98,6 +180,12 @@ data class DailySalesGroup(
     val tickets: List<SaleTicketData>
 )
 
+data class RemovedCartItem(
+    val product: ProductEntity,
+    val qty: Int,
+    val token: Long
+)
+
 class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val db = StoreDatabase.getInstance(application)
     val repository = StoreRepository(db)
@@ -109,8 +197,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     val allProducts: StateFlow<List<ProductEntity>> = repository.allProducts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val lowStockProducts: StateFlow<List<ProductEntity>> = repository.lowStockProducts
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val lowStockProducts: StateFlow<List<ProductEntity>> = combine(
+        repository.allProducts,
+        preferences.settingsFlow
+    ) { products, storeSettings ->
+        val threshold = storeSettings.lowStockThreshold.coerceAtLeast(0)
+        products
+            .filter { it.stockQty <= threshold }
+            .sortedWith(compareBy<ProductEntity> { it.stockQty }.thenBy { it.name })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentSales: StateFlow<List<SaleEntity>> = repository.recentSales
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -175,9 +270,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val recentRestocks: StateFlow<List<RestockLogEntity>> = repository.recentRestocks
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val pendingSupplierReturns: StateFlow<List<ReturnLogEntity>> = repository.pendingSupplierReturns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val settings: StateFlow<StoreSettings> = preferences.settingsFlow
@@ -354,22 +446,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val paymentsByDebtor = payments.groupBy { it.debtorId }
 
         debtors.map { debtor ->
-            val dSales = salesByDebtor[debtor.id].orEmpty().sortedByDescending { it.timestamp }
-            val dPayments = paymentsByDebtor[debtor.id].orEmpty().sortedByDescending { it.timestamp }
-            val entries = dSales.map { sale ->
-                UtangEntryRecord(sale = sale, items = itemsBySale[sale.id].orEmpty())
-            }
-            val totalUtang = dSales.sumOf { it.totalAmountCents }
-            val totalPaid = dPayments.sumOf { it.amountCents }
-            val lastSale = dSales.maxOfOrNull { it.timestamp } ?: 0L
-            val lastPayment = dPayments.maxOfOrNull { it.timestamp } ?: 0L
-            DebtorLedgerSummary(
+            buildDebtorLedgerSummary(
                 debtor = debtor,
-                totalUtangCents = totalUtang,
-                totalPaidCents = totalPaid,
-                entries = entries,
-                payments = dPayments,
-                lastActivityMillis = maxOf(debtor.updatedAt, lastSale, lastPayment)
+                rawSales = salesByDebtor[debtor.id].orEmpty(),
+                rawPayments = paymentsByDebtor[debtor.id].orEmpty(),
+                itemsBySale = itemsBySale
             )
         }.sortedWith(
             compareByDescending<DebtorLedgerSummary> { it.balanceCents > 0L }
@@ -403,6 +484,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _pendingRemovedCartItem = MutableStateFlow<RemovedCartItem?>(null)
+    val pendingRemovedCartItem: StateFlow<RemovedCartItem?> = _pendingRemovedCartItem.asStateFlow()
+    private var undoExpiryJob: Job? = null
+    private var undoTokenCounter: Long = 0L
+
     private val _unknownBarcodePrompt = MutableStateFlow<String?>(null)
     val unknownBarcodePrompt: StateFlow<String?> = _unknownBarcodePrompt.asStateFlow()
 
@@ -426,11 +512,21 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissUnknownBarcode() { _unknownBarcodePrompt.value = null }
     fun promptUnknownBarcode(barcode: String) { _unknownBarcodePrompt.value = barcode }
 
-    fun addToCart(product: ProductEntity) {
-        _cartMap.value = _cartMap.value.toMutableMap().apply {
-            val current = this[product.id] ?: 0
-            this[product.id] = current + 1
+    fun addToCart(product: ProductEntity): Boolean {
+        val latest = allProducts.value.firstOrNull { it.id == product.id } ?: product
+        if (latest.stockQty <= 0) {
+            _toastMessage.tryEmit("${latest.name} is out of stock")
+            return false
         }
+        val current = _cartMap.value[latest.id] ?: 0
+        if (current >= latest.stockQty) {
+            _toastMessage.tryEmit("Only ${latest.stockQty} left for ${latest.name}")
+            return false
+        }
+        _cartMap.value = _cartMap.value.toMutableMap().apply {
+            this[latest.id] = current + 1
+        }
+        return true
     }
 
     fun decrementFromCart(productId: Long) {
@@ -440,7 +536,60 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun removeFromCart(productId: Long) {
+        val qty = _cartMap.value[productId] ?: return
+        val product = allProducts.value.firstOrNull { it.id == productId }
+        _cartMap.value = _cartMap.value.toMutableMap().apply {
+            remove(productId)
+        }
+        if (product != null && qty > 0) {
+            undoExpiryJob?.cancel()
+            val token = ++undoTokenCounter
+            _pendingRemovedCartItem.value = RemovedCartItem(
+                product = product,
+                qty = qty,
+                token = token
+            )
+            undoExpiryJob = viewModelScope.launch {
+                delay(4000L)
+                if (_pendingRemovedCartItem.value?.token == token) {
+                    _pendingRemovedCartItem.value = null
+                }
+            }
+        }
+    }
+
+    fun undoRemoveFromCart() {
+        val pending = _pendingRemovedCartItem.value ?: return
+        undoExpiryJob?.cancel()
+        _pendingRemovedCartItem.value = null
+
+        val latest = allProducts.value.firstOrNull { it.id == pending.product.id }
+        if (latest == null) {
+            _toastMessage.tryEmit("${pending.product.name} is no longer available")
+            return
+        }
+        if (latest.stockQty <= 0) {
+            _toastMessage.tryEmit("${latest.name} is out of stock")
+            return
+        }
+        val currentQty = _cartMap.value[latest.id] ?: 0
+        val restoredQty = (currentQty + pending.qty).coerceAtMost(latest.stockQty)
+        _cartMap.value = _cartMap.value.toMutableMap().apply {
+            this[latest.id] = restoredQty
+        }
+        if (restoredQty < currentQty + pending.qty) {
+            _toastMessage.tryEmit("Restored up to available stock (${latest.stockQty})")
+        }
+    }
+
+    fun dismissUndoRemove() {
+        undoExpiryJob?.cancel()
+        _pendingRemovedCartItem.value = null
+    }
+
     fun clearCart() {
+        dismissUndoRemove()
         _cartMap.value = emptyMap()
     }
 
@@ -448,8 +597,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val product = repository.findByBarcode(barcode)
             if (product != null) {
-                addToCart(product)
-                _toastMessage.tryEmit("Added ${product.name}")
+                if (addToCart(product)) {
+                    _toastMessage.tryEmit("Added ${product.name}")
+                }
             } else {
                 _unknownBarcodePrompt.value = barcode
             }
@@ -464,6 +614,18 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val currentCart = cartLines.value
         if (currentCart.isEmpty()) return
+
+        val insufficientLine = currentCart.firstOrNull { it.product.stockQty <= 0 || it.qty > it.product.stockQty }
+        if (insufficientLine != null) {
+            val msg = if (insufficientLine.product.stockQty <= 0) {
+                "${insufficientLine.product.name} is out of stock"
+            } else {
+                "Only ${insufficientLine.product.stockQty} left for ${insufficientLine.product.name}"
+            }
+            _toastMessage.tryEmit(msg)
+            return
+        }
+
         val totalCents = currentCart.sumOf { it.lineTotalCents }
         val isPaidInFull = amountTenderedCents != null && amountTenderedCents >= totalCents
         val isShortCash = paymentType == PaymentType.CASH && amountTenderedCents != null && amountTenderedCents < totalCents
@@ -567,8 +729,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                         unitsPerPack = unitsPerPack.coerceAtLeast(1),
                         costPriceCents = costPriceCents,
                         sellingPriceCents = sellingPriceCents,
-                        stockQty = stockQty.coerceAtLeast(0),
-                        reorderThreshold = reorderThreshold.coerceAtLeast(0),
+                        stockQty = existing.stockQty,
+                        reorderThreshold = existing.reorderThreshold,
                         isFavorite = isFavorite,
                         imagePath = cleanedImagePath
                     )
@@ -626,47 +788,19 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun recordReturn(
-        saleId: Long?,
-        product: ProductEntity,
-        qty: Int,
-        refundAmountCents: Long,
-        condition: ReturnCondition,
-        type: ReturnType,
-        note: String?,
-        exchangeNewProductId: Long? = null,
-        exchangeNewQty: Int = 0
-    ) {
-        if (qty <= 0) return
+    fun clearAllData() {
         viewModelScope.launch {
             try {
-                repository.recordReturn(
-                    saleId = saleId,
-                    productId = product.id,
-                    qty = qty,
-                    refundAmountCents = refundAmountCents,
-                    condition = condition,
-                    type = type,
-                    note = note,
-                    exchangeNewProductId = exchangeNewProductId,
-                    exchangeNewQty = exchangeNewQty
-                )
-                val label = when (type) {
-                    ReturnType.CUSTOMER_REFUND -> "Refund logged"
-                    ReturnType.CUSTOMER_EXCHANGE -> "Exchange logged"
-                    ReturnType.SUPPLIER_BO -> "Supplier BO added"
-                }
-                _toastMessage.tryEmit("$label for ${product.name}")
+                repository.clearAllData()
+                ProductImageStorage.deleteAll(getApplication())
+                clearCart()
+                dismissTicket()
+                dismissDailyTicket()
+                _unknownBarcodePrompt.value = null
+                _toastMessage.tryEmit("All store data cleared")
             } catch (e: Exception) {
-                _toastMessage.tryEmit("Could not save return")
+                _toastMessage.tryEmit("Could not clear data: ${e.localizedMessage ?: "error"}")
             }
-        }
-    }
-
-    fun resolveSupplierBo(returnId: Long) {
-        viewModelScope.launch {
-            repository.markSupplierBoResolved(returnId)
-            _toastMessage.tryEmit("Marked Supplier BO as resolved")
         }
     }
 
@@ -679,6 +813,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateStoreName(name: String) {
         viewModelScope.launch { preferences.updateStoreName(name) }
+    }
+
+    fun setLowStockThreshold(threshold: Int) {
+        viewModelScope.launch { preferences.setLowStockThreshold(threshold) }
     }
 
     fun setBeepEnabled(enabled: Boolean) {
@@ -718,14 +856,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         repository.observeCashSales(startMillis, endMillis),
         repository.observeGcashSales(startMillis, endMillis),
         repository.observeUtangSales(startMillis, endMillis),
-        repository.observeCashRefunds(startMillis, endMillis),
         repository.observeTotalRestockCost(startMillis, endMillis)
-    ) { cashSales, gcashSales, utangSales, refunds, restock ->
+    ) { cashSales, gcashSales, utangSales, restock ->
         PeriodFinancials(
             cashSalesCents = cashSales,
             gcashSalesCents = gcashSales,
             utangSalesCents = utangSales,
-            cashRefundsCents = refunds,
             restockCostCents = restock
         )
     }

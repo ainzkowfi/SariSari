@@ -12,6 +12,7 @@ import com.example.sarisari.ui.DebtorLedgerSummary
 import com.example.sarisari.ui.PeriodFinancials
 import com.example.sarisari.ui.UtangEntryRecord
 import com.example.sarisari.ui.buildDailySalesGroups
+import com.example.sarisari.ui.buildDebtorLedgerSummary
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,13 +47,12 @@ class StoreBusinessLogicTest {
             cashSalesCents = 135050L,      // ₱1,350.50
             gcashSalesCents = 40000L,      // ₱400.00
             utangSalesCents = 15000L,      // ₱150.00
-            cashRefundsCents = 2500L,      // -₱25.00
             restockCostCents = 80000L      // -₱800.00
         )
         // Total sales = 1350.50 + 400.00 + 150.00 = 1900.50
         assertEquals(190050L, financials.totalSalesCents)
-        // Net after restock & refunds = 1900.50 - 25.00 - 800.00 = 1075.50
-        assertEquals(107550L, financials.netAfterRestockCents)
+        // Net after restock = 1900.50 - 800.00 = 1100.50
+        assertEquals(110050L, financials.netAfterRestockCents)
     }
 
     @Test
@@ -247,5 +247,150 @@ class StoreBusinessLogicTest {
         val yesterday = groups[1]
         assertTrue(yesterday.displayLabel.startsWith("Yesterday"))
         assertEquals(2200L, yesterday.totalSalesCents)
+    }
+
+    @Test
+    fun buildDebtorLedgerSummary_mergesKulangCheckoutCashIntoSingleEntry() {
+        val debtor = DebtorEntity(
+            id = 5L,
+            name = "Ate Liza",
+            normalizedName = "ate liza",
+            createdAt = 1000L,
+            updatedAt = 2000L
+        )
+        val eggSale = SaleEntity(
+            id = 20L,
+            totalAmountCents = 4500L,
+            totalProfitCents = 1000L,
+            paymentType = PaymentType.UTANG,
+            debtorId = 5L,
+            debtorName = "Ate Liza",
+            amountTenderedCents = 4000L,
+            timestamp = 1000L
+        )
+        val eggItem = SaleItemEntity(
+            id = 10L,
+            saleId = 20L,
+            productId = 99L,
+            productNameSnapshot = "Egg Medium",
+            qty = 5,
+            priceAtSaleCents = 900L,
+            costAtSaleCents = 700L
+        )
+        val checkoutCash = UtangPaymentEntity(
+            id = 100L,
+            debtorId = 5L,
+            amountCents = 4000L,
+            note = "Cash paid at checkout (Ticket #20)",
+            timestamp = 1000L
+        )
+
+        val beforeFollowUp = buildDebtorLedgerSummary(
+            debtor = debtor,
+            rawSales = listOf(eggSale),
+            rawPayments = listOf(checkoutCash),
+            itemsBySale = mapOf(20L to listOf(eggItem))
+        )
+
+        assertEquals(1, beforeFollowUp.entries.size)
+        assertTrue(beforeFollowUp.payments.isEmpty())
+        assertTrue(beforeFollowUp.entries.single().isKulang)
+        assertEquals(4000L, beforeFollowUp.entries.single().cashPaidAtCheckoutCents)
+        assertEquals(500L, beforeFollowUp.entries.single().netDebtCents)
+        assertEquals(500L, beforeFollowUp.totalUtangCents)
+        assertEquals(0L, beforeFollowUp.totalPaidCents)
+        assertEquals(500L, beforeFollowUp.balanceCents)
+        assertFalse(beforeFollowUp.isPaidOff)
+
+        val followUpBayad = UtangPaymentEntity(
+            id = 101L,
+            debtorId = 5L,
+            amountCents = 500L,
+            note = null,
+            timestamp = 2000L
+        )
+        val afterFollowUp = buildDebtorLedgerSummary(
+            debtor = debtor,
+            rawSales = listOf(eggSale),
+            rawPayments = listOf(checkoutCash, followUpBayad),
+            itemsBySale = mapOf(20L to listOf(eggItem))
+        )
+
+        assertEquals(1, afterFollowUp.entries.size)
+        assertEquals(1, afterFollowUp.payments.size)
+        assertEquals(500L, afterFollowUp.totalUtangCents)
+        assertEquals(500L, afterFollowUp.totalPaidCents)
+        assertEquals(0L, afterFollowUp.balanceCents)
+        assertTrue(afterFollowUp.isPaidOff)
+    }
+
+    @Test
+    fun buildDebtorLedgerSummary_mergesLegacyNotesAndKeepsUnmatchedPayments() {
+        val debtor = DebtorEntity(
+            id = 6L,
+            name = "Kuya Marco",
+            normalizedName = "kuya marco",
+            createdAt = 1000L,
+            updatedAt = 5000L
+        )
+        val legacyTicketSale = SaleEntity(
+            id = 21L,
+            totalAmountCents = 3000L,
+            totalProfitCents = 600L,
+            paymentType = PaymentType.UTANG,
+            debtorId = 6L,
+            debtorName = "Kuya Marco",
+            amountTenderedCents = 2000L,
+            timestamp = 1000L
+        )
+        val legacyNoTicketIdSale = SaleEntity(
+            id = 22L,
+            totalAmountCents = 5000L,
+            totalProfitCents = 1000L,
+            paymentType = PaymentType.UTANG,
+            debtorId = 6L,
+            debtorName = "Kuya Marco",
+            amountTenderedCents = 3000L,
+            timestamp = 2000L
+        )
+        val legacyTicketPayment = UtangPaymentEntity(
+            id = 201L,
+            debtorId = 6L,
+            amountCents = 2000L,
+            note = "Partial cash paid at checkout (Ticket #21)",
+            timestamp = 1000L
+        )
+        val legacyFallbackPayment = UtangPaymentEntity(
+            id = 202L,
+            debtorId = 6L,
+            amountCents = 3000L,
+            note = "Partial cash paid at checkout",
+            timestamp = 2000L
+        )
+        val unmatchedPayment = UtangPaymentEntity(
+            id = 203L,
+            debtorId = 6L,
+            amountCents = 1000L,
+            note = "Cash paid at checkout (Ticket #999)",
+            timestamp = 3000L
+        )
+
+        val summary = buildDebtorLedgerSummary(
+            debtor = debtor,
+            rawSales = listOf(legacyTicketSale, legacyNoTicketIdSale),
+            rawPayments = listOf(legacyTicketPayment, legacyFallbackPayment, unmatchedPayment),
+            itemsBySale = emptyMap()
+        )
+
+        assertEquals(2, summary.entries.size)
+        val entry21 = summary.entries.first { it.sale.id == 21L }
+        val entry22 = summary.entries.first { it.sale.id == 22L }
+        assertEquals(1000L, entry21.netDebtCents)
+        assertEquals(2000L, entry22.netDebtCents)
+        assertEquals(3000L, summary.totalUtangCents)
+        assertEquals(1, summary.payments.size)
+        assertEquals(203L, summary.payments.single().id)
+        assertEquals(1000L, summary.totalPaidCents)
+        assertEquals(2000L, summary.balanceCents)
     }
 }

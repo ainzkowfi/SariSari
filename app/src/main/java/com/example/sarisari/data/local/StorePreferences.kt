@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,7 +20,8 @@ data class StoreSettings(
     val beepEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val defaultZoom: Float = 1.2f,
-    val lastBackupMillis: Long = 0L
+    val lastBackupMillis: Long = 0L,
+    val lowStockThreshold: Int = 5
 )
 
 class StorePreferences(private val context: Context) {
@@ -29,6 +31,7 @@ class StorePreferences(private val context: Context) {
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val DEFAULT_ZOOM = floatPreferencesKey("default_zoom")
         val LAST_BACKUP_MILLIS = longPreferencesKey("last_backup_millis")
+        val LOW_STOCK_THRESHOLD = intPreferencesKey("low_stock_threshold")
     }
 
     val settingsFlow: Flow<StoreSettings> = context.storeDataStore.data.map { prefs ->
@@ -37,7 +40,8 @@ class StorePreferences(private val context: Context) {
             beepEnabled = prefs[Keys.BEEP_ENABLED] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
             defaultZoom = prefs[Keys.DEFAULT_ZOOM] ?: 1.2f,
-            lastBackupMillis = prefs[Keys.LAST_BACKUP_MILLIS] ?: 0L
+            lastBackupMillis = prefs[Keys.LAST_BACKUP_MILLIS] ?: 0L,
+            lowStockThreshold = (prefs[Keys.LOW_STOCK_THRESHOLD] ?: 5).coerceAtLeast(0)
         )
     }
 
@@ -55,5 +59,9 @@ class StorePreferences(private val context: Context) {
 
     suspend fun setLastBackupMillis(millis: Long) {
         context.storeDataStore.edit { it[Keys.LAST_BACKUP_MILLIS] = millis }
+    }
+
+    suspend fun setLowStockThreshold(threshold: Int) {
+        context.storeDataStore.edit { it[Keys.LOW_STOCK_THRESHOLD] = threshold.coerceAtLeast(0) }
     }
 }

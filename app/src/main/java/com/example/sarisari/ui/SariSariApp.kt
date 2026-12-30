@@ -3,8 +3,14 @@ package com.example.sarisari.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,9 +57,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,7 +75,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.BuildConfig
 import com.example.sarisari.data.local.entity.ProductEntity
-import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.scanner.BarcodeScannerOverlay
 import com.example.sarisari.ui.components.DailySalesTicketDialog
 import com.example.sarisari.ui.components.FloatingBlobNavBar
@@ -79,7 +87,6 @@ import com.example.sarisari.ui.insights.InsightsScreen
 import com.example.sarisari.ui.insights.StoreSettingsSheet
 import com.example.sarisari.ui.inventory.ProductFormSheet
 import com.example.sarisari.ui.restock.RestockItemSheet
-import com.example.sarisari.ui.restock.ReturnSheet
 import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
@@ -118,6 +125,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val products by viewModel.allProducts.collectAsStateWithLifecycle()
     val lowStock by viewModel.lowStockProducts.collectAsStateWithLifecycle()
     val cartLines by viewModel.cartLines.collectAsStateWithLifecycle()
+    val pendingRemovedCartItem by viewModel.pendingRemovedCartItem.collectAsStateWithLifecycle()
     val debtorLedgers by viewModel.debtorLedgers.collectAsStateWithLifecycle()
     val dailySalesGroups by viewModel.dailySalesGroups.collectAsStateWithLifecycle()
     val activeTicket by viewModel.activeTicket.collectAsStateWithLifecycle()
@@ -143,8 +151,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
     var showAddProductSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var restockingProduct by remember { mutableStateOf<ProductEntity?>(null) }
-    var showReturnSheet by remember { mutableStateOf(false) }
-    var returnForSale by remember { mutableStateOf<SaleEntity?>(null) }
+    var parentDailyGroupForTicket by remember { mutableStateOf<DailySalesGroup?>(null) }
     var stockFabExpanded by remember { mutableStateOf(false) }
     var showCurrentSale by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -261,23 +268,30 @@ fun SariSariApp(viewModel: StoreViewModel) {
         return
     }
 
-    LaunchedEffect(cartLines.isEmpty()) {
-        if (cartLines.isEmpty()) {
+    LaunchedEffect(cartLines.isEmpty(), pendingRemovedCartItem == null) {
+        if (cartLines.isEmpty() && pendingRemovedCartItem == null) {
             showCurrentSale = false
         }
     }
 
-    if (showCurrentSale && cartLines.isNotEmpty()) {
+    if (showCurrentSale && (cartLines.isNotEmpty() || pendingRemovedCartItem != null)) {
         CurrentSaleScreen(
             cartLines = cartLines,
+            pendingUndo = pendingRemovedCartItem,
             debtorLedgers = debtorLedgers,
-            onIncrement = viewModel::addToCart,
+            onIncrement = { viewModel.addToCart(it) },
             onDecrement = viewModel::decrementFromCart,
+            onRemove = viewModel::removeFromCart,
+            onUndoRemove = viewModel::undoRemoveFromCart,
+            onDismissUndo = viewModel::dismissUndoRemove,
             onClear = viewModel::clearCart,
             onCheckout = { paymentType, debtorName, tenderedCents ->
                 viewModel.checkout(paymentType, debtorName, tenderedCents)
             },
-            onDismiss = { showCurrentSale = false }
+            onDismiss = {
+                viewModel.dismissUndoRemove()
+                showCurrentSale = false
+            }
         )
         return
     }
@@ -361,10 +375,38 @@ fun SariSariApp(viewModel: StoreViewModel) {
                     }
                 }
 
+                val axisDriftPx = with(LocalDensity.current) { 28.dp.roundToPx() }
+                val enterSlideSpec = tween<IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing)
+                val enterFadeSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
+                val exitSlideSpec = tween<IntOffset>(durationMillis = 120, easing = FastOutLinearInEasing)
+                val exitFadeSpec = tween<Float>(durationMillis = 120, easing = FastOutLinearInEasing)
+
                 NavHost(
                     navController = navController,
                     startDestination = StoreTab.SELL.route,
-                    modifier = Modifier.weight(1f)
+                    enterTransition = {
+                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
+                        slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
+                            fadeIn(animationSpec = enterFadeSpec)
+                    },
+                    exitTransition = {
+                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
+                        slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
+                            fadeOut(animationSpec = exitFadeSpec)
+                    },
+                    popEnterTransition = {
+                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
+                        slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
+                            fadeIn(animationSpec = enterFadeSpec)
+                    },
+                    popExitTransition = {
+                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
+                        slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
+                            fadeOut(animationSpec = exitFadeSpec)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .clipToBounds()
                 ) {
                     composable(StoreTab.SELL.route) {
                         SellScreen(
@@ -373,12 +415,13 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             cartLines = cartLines,
                             searchQuery = sellSearch,
                             onSearchChange = viewModel::setSellSearch,
-                            onAddToCart = viewModel::addToCart,
+                            onAddToCart = { viewModel.addToCart(it) },
                             onOpenCurrentSale = { showCurrentSale = true },
                             onSetFavorite = viewModel::setFavorite,
                             onOpenAddProduct = { showAddProductSheet = true },
                             onLoadStarterCatalog = viewModel::loadStarterCatalog,
                             onOpenSettings = { showSettingsSheet = true },
+                            lowStockThreshold = settings.lowStockThreshold,
                             bottomNavInset = floatingBarInset
                         )
                     }
@@ -396,6 +439,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             onToggleFavorite = viewModel::toggleFavorite,
                             onLoadStarterCatalog = viewModel::loadStarterCatalog,
                             onOpenSettings = { showSettingsSheet = true },
+                            lowStockThreshold = settings.lowStockThreshold,
                             bottomNavInset = floatingBarInset
                         )
                     }
@@ -519,13 +563,20 @@ fun SariSariApp(viewModel: StoreViewModel) {
 
     // Individual receipt ticket modal
     activeTicket?.let { ticket ->
+        val parentGroup = parentDailyGroupForTicket
         SaleTicketDialog(
             storeName = settings.storeName,
             ticket = ticket,
-            onDismiss = viewModel::dismissTicket,
-            onReturnSale = { sale ->
-                returnForSale = sale
-                showReturnSheet = true
+            onBack = parentGroup?.let { group ->
+                {
+                    viewModel.dismissTicket()
+                    parentDailyGroupForTicket = null
+                    viewModel.openDailyTicket(group)
+                }
+            },
+            onDismiss = {
+                parentDailyGroupForTicket = null
+                viewModel.dismissTicket()
             }
         )
     }
@@ -536,6 +587,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             storeName = settings.storeName,
             group = group,
             onSelectTicket = { ticket ->
+                parentDailyGroupForTicket = group
                 viewModel.dismissDailyTicket()
                 viewModel.openTicket(ticket)
             },
@@ -636,35 +688,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
         )
     }
 
-    if (showReturnSheet) {
-        ReturnSheet(
-            products = products,
-            saleId = returnForSale?.id,
-            onDismiss = {
-                showReturnSheet = false
-                returnForSale = null
-            },
-            onConfirm = { product, qty, refundCents, condition, type, note ->
-                viewModel.recordReturn(
-                    saleId = returnForSale?.id,
-                    product = product,
-                    qty = qty,
-                    refundAmountCents = refundCents,
-                    condition = condition,
-                    type = type,
-                    note = note
-                )
-                showReturnSheet = false
-                returnForSale = null
-            }
-        )
-    }
-
     if (showSettingsSheet) {
         StoreSettingsSheet(
             settings = settings,
             updateState = updateState,
             onSaveStoreName = viewModel::updateStoreName,
+            onSaveLowStockThreshold = viewModel::setLowStockThreshold,
             onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
             onOpenUpdateDialog = viewModel::openUpdateDialog,
             onToggleBeep = viewModel::setBeepEnabled,
@@ -672,6 +701,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
             onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
             onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
+            onClearAllData = viewModel::clearAllData,
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -696,3 +726,6 @@ private fun TabIconWithBadge(
         Icon(imageVector = icon, contentDescription = tab.label)
     }
 }
+
+private fun tabOrder(route: String?): Int =
+    StoreTab.entries.indexOfFirst { it.route == route }.takeIf { it >= 0 } ?: 0

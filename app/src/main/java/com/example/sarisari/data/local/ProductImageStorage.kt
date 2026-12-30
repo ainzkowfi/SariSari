@@ -57,6 +57,17 @@ object ProductImageStorage {
         }
     }
 
+    suspend fun deleteAll(context: Context) = withContext(Dispatchers.IO) {
+        try {
+            val dir = File(context.filesDir, DIR_NAME)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        } catch (_: Exception) {
+            // Best-effort cleanup
+        }
+    }
+
     private fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
@@ -84,16 +86,17 @@ fun StockScreen(
     onToggleFavorite: (ProductEntity) -> Unit,
     onLoadStarterCatalog: () -> Unit,
     onOpenSettings: () -> Unit,
+    lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
     val productMap = remember(products) { products.associateBy { it.id } }
     val timeFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
-    val filteredProducts = remember(products, searchQuery, activeFilter) {
+    val filteredProducts = remember(products, searchQuery, activeFilter, lowStockThreshold) {
         val base = when (activeFilter) {
             StockFilter.ALL -> products
-            StockFilter.TO_BUY -> products.filter { it.stockQty <= it.reorderThreshold }
+            StockFilter.TO_BUY -> products.filter { it.stockQty <= lowStockThreshold }
             StockFilter.FAVORITES -> products.filter { it.isFavorite || it.barcode == null }
             StockFilter.NO_BARCODE -> products.filter { it.barcode == null }
         }
@@ -241,7 +244,7 @@ fun StockScreen(
             } else if (filteredProducts.isEmpty()) {
                 val emptyTitle = if (activeFilter == StockFilter.TO_BUY) "Shelves are stocked" else "Nothing in this filter"
                 val emptySub = if (activeFilter == StockFilter.TO_BUY) {
-                    "Items at or below their low-stock alert appear here."
+                    "Items at or below your low-stock alert ($lowStockThreshold pcs) appear here."
                 } else {
                     "Switch back to All items or clear your search."
                 }
@@ -267,6 +270,7 @@ fun StockScreen(
                     items(filteredProducts, key = { it.id }) { product ->
                         StreamlinedStockCard(
                             product = product,
+                            lowStockThreshold = lowStockThreshold,
                             onEdit = { onEditProduct(product) },
                             onToggleFavorite = { onToggleFavorite(product) }
                         )
@@ -326,14 +330,16 @@ fun StockScreen(
 @Composable
 private fun StreamlinedStockCard(
     product: ProductEntity,
+    lowStockThreshold: Int = 5,
     onEdit: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
-    val isLow = product.stockQty <= product.reorderThreshold
+    val isOut = product.stockQty <= 0
+    val isLow = product.stockQty <= lowStockThreshold
     val profit = product.sellingPriceCents - product.costPriceCents
     val stripeColor by animateColorAsState(
         targetValue = when {
-            product.stockQty <= 0 -> StoreTheme.semantics.danger
+            isOut -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
             isLow -> StoreTheme.semantics.warning
             else -> MaterialTheme.colorScheme.primary
         },
@@ -346,138 +352,163 @@ private fun StreamlinedStockCard(
             .fillMaxWidth()
             .testTag("stock_card_${product.id}")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(stripeColor)
-            )
-
-            val imageFile = remember(product.imagePath) {
-                product.imagePath?.let { File(it) }?.takeIf { it.exists() }
-            }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = StoreTheme.semantics.cardSubtle,
-                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
-                modifier = Modifier
-                    .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
-                    .size(68.dp)
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .alpha(if (isOut) 0.45f else 1f),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    if (imageFile != null) {
-                        AsyncImage(
-                            model = imageFile,
-                            contentDescription = product.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Inventory2,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.Start,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = product.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (product.stockQty <= 0) {
-                        StatusBadge(
-                            text = "OUT",
-                            containerColor = StoreTheme.semantics.dangerContainer,
-                            contentColor = StoreTheme.semantics.danger
-                        )
-                    } else if (isLow) {
-                        StatusBadge(
-                            text = "LOW",
-                            containerColor = StoreTheme.semantics.warningContainer,
-                            contentColor = StoreTheme.semantics.warning
-                        )
-                    }
-                }
-
-                val profitColor = if (profit >= 0L) StoreTheme.semantics.profit else StoreTheme.semantics.danger
-                val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                val primaryTextColor = MaterialTheme.colorScheme.onSurface
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = primaryTextColor, fontWeight = FontWeight.SemiBold)) {
-                            append(product.sellingPriceCents.toPesoString())
-                        }
-                        withStyle(SpanStyle(color = secondaryTextColor)) {
-                            append(" · Cost ${product.costPriceCents.toPesoString()} ")
-                        }
-                        withStyle(SpanStyle(color = profitColor, fontWeight = FontWeight.SemiBold)) {
-                            append("(${profit.toPesoString(includeSign = true)})")
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .fillMaxHeight()
+                        .background(stripeColor)
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth()
+                val imageFile = remember(product.imagePath) {
+                    product.imagePath?.let { File(it) }?.takeIf { it.exists() }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StoreTheme.semantics.cardSubtle,
+                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                    modifier = Modifier
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
+                        .size(68.dp)
                 ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        if (imageFile != null) {
+                            AsyncImage(
+                                model = imageFile,
+                                contentDescription = product.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Inventory2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = product.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (!isOut && isLow) {
+                            StatusBadge(
+                                text = "LOW",
+                                containerColor = StoreTheme.semantics.warningContainer,
+                                contentColor = StoreTheme.semantics.warning
+                            )
+                        }
+                    }
+
+                    val profitColor = if (profit >= 0L) StoreTheme.semantics.profit else StoreTheme.semantics.danger
+                    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val primaryTextColor = MaterialTheme.colorScheme.onSurface
                     Text(
-                        text = product.stockQty.toString(),
-                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                        color = when {
-                            product.stockQty <= 0 -> StoreTheme.semantics.danger
-                            isLow -> StoreTheme.semantics.warning
-                            else -> MaterialTheme.colorScheme.onSurface
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = primaryTextColor, fontWeight = FontWeight.SemiBold)) {
+                                append(product.sellingPriceCents.toPesoString())
+                            }
+                            withStyle(SpanStyle(color = secondaryTextColor)) {
+                                append(" · Cost ${product.costPriceCents.toPesoString()} ")
+                            }
+                            withStyle(SpanStyle(color = profitColor, fontWeight = FontWeight.SemiBold)) {
+                                append("(${profit.toPesoString(includeSign = true)})")
+                            }
                         },
-                        modifier = Modifier.alignByBaseline()
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "pcs left",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.alignByBaseline()
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = product.stockQty.toString(),
+                            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                            color = when {
+                                isOut -> StoreTheme.semantics.danger
+                                isLow -> StoreTheme.semantics.warning
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.alignByBaseline()
+                        )
+                        Text(
+                            text = "pcs left",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.alignByBaseline()
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (product.isFavorite || product.barcode == null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = if (product.isFavorite) "Remove from Quick-Tap Grid" else "Pin to Quick-Tap Grid",
+                        tint = if (product.isFavorite || product.barcode == null) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.padding(end = 4.dp)
-            ) {
-                Icon(
-                    imageVector = if (product.isFavorite || product.barcode == null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = if (product.isFavorite) "Remove from Quick-Tap Grid" else "Pin to Quick-Tap Grid",
-                    tint = if (product.isFavorite || product.barcode == null) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+            // Full-card subtle gray cover + emphasized centered pill when out of stock
+            if (isOut) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f))
                 )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = StoreTheme.semantics.danger,
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Text(
+                        text = "Out of Stock",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
             }
         }
     }
