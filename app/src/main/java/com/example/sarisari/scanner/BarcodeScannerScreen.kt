@@ -13,24 +13,31 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
@@ -69,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.sarisari.data.local.entity.ProductEntity
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
@@ -79,6 +87,12 @@ fun BarcodeScannerOverlay(
     beepEnabled: Boolean = true,
     vibrationEnabled: Boolean = true,
     title: String = "Align barcode inside the box",
+    scannedProduct: ProductEntity? = null,
+    quantity: Int = 0,
+    lowStockThreshold: Int = 5,
+    isRestockMode: Boolean = false,
+    onQuantityChange: (Int) -> Unit = {},
+    onConfirmRestock: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -100,6 +114,12 @@ fun BarcodeScannerOverlay(
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(scannedProduct?.id, scannedProduct?.stockQty) {
+        if (scannedProduct != null && hasCameraPermission) {
+            showManualEntry = false
         }
     }
 
@@ -243,11 +263,12 @@ fun BarcodeScannerOverlay(
         label = "reticleColor"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
+        val totalHeight = maxHeight
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -324,81 +345,164 @@ fun BarcodeScannerOverlay(
             )
         }
 
-        // Bottom hint pill and thumb-reachable bottom-right controls (Keyboard + Flash + Close)
+        // Top region above camera cutout: scanned product rectangle card
+        Box(
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(totalHeight * 0.36f)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        ) {
+            AnimatedVisibility(
+                visible = scannedProduct != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                if (scannedProduct != null) {
+                    ScannedProductCard(
+                        product = scannedProduct,
+                        currentCount = quantity,
+                        lowStockThreshold = lowStockThreshold,
+                        isRestockMode = isRestockMode
+                    )
+                }
+            }
+        }
+
+        // Bottom region below camera cutout: -5..+5 controls, optional Restock Confirm, hint pill, and bottom-right actions
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .height(totalHeight * 0.36f)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                .imePadding()
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.62f),
-                shape = RoundedCornerShape(999.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (flashSuccess) "Barcode captured!" else title,
-                    color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
+                AnimatedVisibility(
+                    visible = scannedProduct != null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    if (scannedProduct != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScannerQuantityControlBar(
+                                productId = scannedProduct.id,
+                                quantity = quantity,
+                                onQuantityChange = onQuantityChange
+                            )
+                            if (isRestockMode && onConfirmRestock != null) {
+                                Button(
+                                    onClick = onConfirmRestock,
+                                    enabled = quantity > 0,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("scanner_confirm_restock_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (quantity > 0) "Confirm +$quantity Stock" else "Enter qty to add",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { showManualEntry = true },
-                        modifier = Modifier
-                            .size(52.dp)
-                            .background(Color.Black.copy(alpha = 0.54f), CircleShape)
-                            .testTag("scanner_manual_button")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (scannedProduct == null) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Keyboard,
-                            contentDescription = "Enter barcode manually",
-                            tint = Color.White
+                        Text(
+                            text = if (flashSuccess) "Barcode captured!" else title,
+                            color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                         )
                     }
+                }
 
-                    IconButton(
-                        onClick = {
-                            val next = !torchEnabled
-                            torchEnabled = next
-                            camera?.cameraControl?.enableTorch(next)
-                        },
-                        modifier = Modifier
-                            .size(52.dp)
-                            .background(
-                                if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.54f),
-                                CircleShape
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { showManualEntry = true },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                                .testTag("scanner_manual_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = "Enter barcode manually",
+                                tint = Color.White
                             )
-                            .testTag("scanner_torch_button")
-                    ) {
-                        Icon(
-                            imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                            contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
-                            tint = if (torchEnabled) Color.Black else Color.White
-                        )
-                    }
+                        }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .background(Color.Black.copy(alpha = 0.54f), CircleShape)
-                            .testTag("scanner_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close scanner",
-                            tint = Color.White
-                        )
+                        IconButton(
+                            onClick = {
+                                val next = !torchEnabled
+                                torchEnabled = next
+                                camera?.cameraControl?.enableTorch(next)
+                            },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .background(
+                                    if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.54f),
+                                    CircleShape
+                                )
+                                .testTag("scanner_torch_button")
+                        ) {
+                            Icon(
+                                imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                                contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
+                                tint = if (torchEnabled) Color.Black else Color.White
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                                .testTag("scanner_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close scanner",
+                                tint = Color.White
+                            )
+                        }
                     }
                 }
             }

@@ -16,7 +16,7 @@ android {
     applicationId = "com.aistudio.sarisari.tndkhp"
     minSdk = 24
     targetSdk = 37
-    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 6
+    versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 8
     versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.5.0"
     val githubRepo = (System.getenv("CI_GITHUB_REPO")?.takeIf { it.isNotBlank() } ?: "ainzkowfi/SariSari")
       .trim()

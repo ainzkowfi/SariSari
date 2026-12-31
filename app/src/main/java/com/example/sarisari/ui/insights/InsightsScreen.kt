@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
@@ -201,6 +202,7 @@ fun StoreSettingsSheet(
     onExportJson: () -> Unit,
     onRestoreJson: () -> Unit,
     onExportCsv: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     onClearAllData: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -428,6 +430,30 @@ fun StoreSettingsSheet(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
+
+            SectionHeader(title = "Welcome Guide")
+            Text(
+                text = "Revisit the store setup tour, scan feedback test, and permission checks anytime.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onReplayOnboarding()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("replay_onboarding_button")
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Replay Welcome Guide", style = MaterialTheme.typography.labelLarge)
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)

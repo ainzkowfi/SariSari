@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +87,7 @@ import com.example.sarisari.ui.components.UpdateAvailableDialog
 import com.example.sarisari.ui.insights.InsightsScreen
 import com.example.sarisari.ui.insights.StoreSettingsSheet
 import com.example.sarisari.ui.inventory.ProductFormSheet
+import com.example.sarisari.ui.onboarding.OnboardingScreen
 import com.example.sarisari.ui.restock.RestockItemSheet
 import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
@@ -129,10 +131,13 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val pendingRemovedCartItem by viewModel.pendingRemovedCartItem.collectAsStateWithLifecycle()
     val debtorLedgers by viewModel.debtorLedgers.collectAsStateWithLifecycle()
     val dailySalesGroups by viewModel.dailySalesGroups.collectAsStateWithLifecycle()
+    val dailyReceiptNumbers by viewModel.dailyReceiptNumbers.collectAsStateWithLifecycle()
     val activeTicket by viewModel.activeTicket.collectAsStateWithLifecycle()
     val activeDailyTicket by viewModel.activeDailyTicket.collectAsStateWithLifecycle()
     val recentRestocks by viewModel.recentRestocks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val onboardingGate by viewModel.onboardingGate.collectAsStateWithLifecycle()
+    val isReplayingOnboarding by viewModel.isReplayingOnboarding.collectAsStateWithLifecycle()
 
     val sellSearch by viewModel.sellSearch.collectAsStateWithLifecycle()
     val stockSearch by viewModel.stockSearch.collectAsStateWithLifecycle()
@@ -149,6 +154,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
 
     var showScanner by remember { mutableStateOf(false) }
     var scannerMode by remember { mutableStateOf(ScannerMode.SELL) }
+    var scannerActiveProductId by remember { mutableStateOf<Long?>(null) }
+    var scannerRestockQty by remember { mutableIntStateOf(1) }
     var showAddProductSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var restockingProduct by remember { mutableStateOf<ProductEntity?>(null) }
@@ -239,10 +246,44 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val stockBadgeCount = lowStock.size
     val utangBadgeCount = remember(debtorLedgers) { debtorLedgers.count { it.balanceCents > 0L } }
 
+    if (onboardingGate == OnboardingGate.LOADING) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
+    }
+
+    if (onboardingGate == OnboardingGate.SHOW || isReplayingOnboarding) {
+        OnboardingScreen(
+            initialSettings = settings,
+            isReplay = isReplayingOnboarding,
+            onComplete = { storeName, lowStockThreshold, beepEnabled, vibrationEnabled ->
+                viewModel.completeOnboarding(
+                    storeName = storeName,
+                    lowStockThreshold = lowStockThreshold,
+                    beepEnabled = beepEnabled,
+                    vibrationEnabled = vibrationEnabled
+                )
+            },
+            onSkip = {
+                if (isReplayingOnboarding) {
+                    viewModel.dismissReplayOnboarding()
+                } else {
+                    viewModel.skipOnboarding()
+                }
+            }
+        )
+        return
+    }
+
     if (showScanner) {
         val dismissScanner = {
             val hasCartItems = cartLines.isNotEmpty() || pendingRemovedCartItem != null
             showScanner = false
+            scannerActiveProductId = null
+            scannerRestockQty = 1
             if (scannerMode == ScannerMode.SELL && hasCartItems) {
                 showCurrentSale = true
             }
@@ -252,21 +293,68 @@ fun SariSariApp(viewModel: StoreViewModel) {
             ScannerMode.SELL -> "Scan product to add to cart"
             ScannerMode.RESTOCK -> "Scan product to restock or add"
         }
+        val scannedProduct = remember(products, scannerActiveProductId) {
+            products.firstOrNull { it.id == scannerActiveProductId }
+        }
+        val scannerQuantity = when (scannerMode) {
+            ScannerMode.SELL -> scannedProduct?.let { prod ->
+                cartLines.firstOrNull { it.product.id == prod.id }?.qty ?: 0
+            } ?: 0
+            ScannerMode.RESTOCK -> scannerRestockQty
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             BarcodeScannerOverlay(
                 beepEnabled = settings.beepEnabled,
                 vibrationEnabled = settings.vibrationEnabled,
                 title = scannerTitle,
+                scannedProduct = scannedProduct,
+                quantity = scannerQuantity,
+                lowStockThreshold = settings.lowStockThreshold,
+                isRestockMode = scannerMode == ScannerMode.RESTOCK,
+                onQuantityChange = { newQty ->
+                    when (scannerMode) {
+                        ScannerMode.SELL -> scannedProduct?.let { prod ->
+                            viewModel.setCartQuantity(prod, newQty)
+                        }
+                        ScannerMode.RESTOCK -> {
+                            scannerRestockQty = newQty.coerceIn(0, 9999)
+                        }
+                    }
+                },
+                onConfirmRestock = if (scannerMode == ScannerMode.RESTOCK) {
+                    {
+                        scannedProduct?.let { prod ->
+                            if (scannerRestockQty > 0) {
+                                viewModel.recordRestock(
+                                    product = prod,
+                                    qtyAdded = scannerRestockQty,
+                                    totalCostCents = prod.costPriceCents * scannerRestockQty,
+                                    note = null
+                                )
+                                scannerRestockQty = 1
+                            }
+                        }
+                    }
+                } else null,
                 onBarcodeScanned = { code ->
                     when (scannerMode) {
-                        ScannerMode.SELL -> viewModel.onBarcodeScannedForSale(code)
+                        ScannerMode.SELL -> viewModel.onBarcodeScannedForSale(code) { resolved ->
+                            scannerActiveProductId = resolved.id
+                        }
                         ScannerMode.RESTOCK -> {
-                            showScanner = false
                             scope.launch {
                                 val existing = viewModel.repository.findByBarcode(code)
                                 if (existing != null) {
-                                    restockingProduct = existing
+                                    scannerRestockQty = if (scannerActiveProductId == existing.id) {
+                                        (scannerRestockQty + 1).coerceAtMost(9999)
+                                    } else {
+                                        1
+                                    }
+                                    scannerActiveProductId = existing.id
                                 } else {
+                                    showScanner = false
+                                    scannerActiveProductId = null
+                                    scannerRestockQty = 1
                                     viewModel.promptUnknownBarcode(code)
                                 }
                             }
@@ -514,6 +602,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 FloatingActionButton(
                     onClick = {
                         scannerMode = ScannerMode.SELL
+                        scannerActiveProductId = null
+                        scannerRestockQty = 1
                         showScanner = true
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -550,6 +640,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             testTag = "stock_fab_scan",
                             onClick = {
                                 scannerMode = ScannerMode.RESTOCK
+                                scannerActiveProductId = null
+                                scannerRestockQty = 1
                                 showScanner = true
                             }
                         ),
@@ -585,6 +677,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
         SaleTicketDialog(
             storeName = settings.storeName,
             ticket = ticket,
+            dailyReceiptNumber = dailyReceiptNumbers[ticket.sale.id],
             onBack = parentGroup?.let { group ->
                 {
                     viewModel.dismissTicket()
@@ -719,6 +812,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
             onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
             onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
+            onReplayOnboarding = viewModel::replayOnboarding,
             onClearAllData = viewModel::clearAllData,
             onDismiss = { showSettingsSheet = false }
         )

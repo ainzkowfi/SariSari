@@ -134,15 +134,15 @@ fun StockScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             Spacer(Modifier.height(12.dp))
 
             // Clean header with Settings button (add/scan actions live in the Stock FAB)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -208,12 +208,17 @@ fun StockScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .testTag("stock_search_input")
             )
 
             Spacer(Modifier.height(10.dp))
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(end = 28.dp),
@@ -261,6 +266,7 @@ fun StockScreen(
                     onAction = onLoadStarterCatalog,
                     modifier = Modifier
                         .weight(1f)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = bottomNavInset)
                 )
             } else if (filteredProducts.isEmpty()) {
@@ -281,6 +287,7 @@ fun StockScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = bottomNavInset)
                 )
             } else {
@@ -294,7 +301,8 @@ fun StockScreen(
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(
-                            end = if (showAlphaRail) 26.dp else 0.dp,
+                            start = 16.dp,
+                            end = if (showAlphaRail) 30.dp else 16.dp,
                             bottom = bottomNavInset + 80.dp
                         ),
                         modifier = Modifier.fillMaxSize()
@@ -370,7 +378,7 @@ fun StockScreen(
                             },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(top = 4.dp, bottom = bottomNavInset + 84.dp)
+                                .padding(top = 4.dp, end = 0.dp, bottom = bottomNavInset + 84.dp)
                         )
                     }
                 }

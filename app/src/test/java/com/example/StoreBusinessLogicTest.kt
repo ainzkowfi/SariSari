@@ -8,13 +8,16 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
+import com.example.sarisari.data.local.shouldShowInitialOnboarding
 import com.example.sarisari.ui.DailyItemSalesSummary
 import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.DebtorLedgerSummary
 import com.example.sarisari.ui.PeriodFinancials
 import com.example.sarisari.ui.UtangEntryRecord
+import com.example.sarisari.ui.buildDailyReceiptNumbers
 import com.example.sarisari.ui.buildDailySalesGroups
 import com.example.sarisari.ui.buildDebtorLedgerSummary
+import com.example.sarisari.ui.components.buildReceiptShareFileName
 import com.example.sarisari.ui.insights.HottestPeriod
 import com.example.sarisari.ui.insights.buildLast7DaysSeries
 import com.example.sarisari.ui.insights.buildTopHottestProducts
@@ -531,5 +534,96 @@ class StoreBusinessLogicTest {
         assertEquals("Candy", allTop[0].productName)
         assertEquals(42, allTop[0].totalQty)
     }
-}
 
+    @Test
+    fun buildDailyReceiptNumbers_startsAtOnePerDayAndResetsNextDay() {
+        val dayOneMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 29, 8, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dayOneAfternoon = dayOneMorning + 4 * 3_600_000L
+        val dayTwoMorning = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 30, 7, 15, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val sales = listOf(
+            SaleEntity(id = 42L, totalAmountCents = 1500L, totalProfitCents = 300L, paymentType = PaymentType.CASH, timestamp = dayOneAfternoon),
+            SaleEntity(id = 41L, totalAmountCents = 1000L, totalProfitCents = 200L, paymentType = PaymentType.CASH, timestamp = dayOneMorning),
+            SaleEntity(id = 43L, totalAmountCents = 2200L, totalProfitCents = 500L, paymentType = PaymentType.CASH, timestamp = dayTwoMorning)
+        )
+
+        val numbers = buildDailyReceiptNumbers(sales)
+        assertEquals(1, numbers[41L])
+        assertEquals(2, numbers[42L])
+        assertEquals(1, numbers[43L])
+    }
+
+    @Test
+    fun buildReceiptShareFileName_sanitizesTicketAndDateIdentifiers() {
+        assertEquals(
+            "receipt_0001.png",
+            buildReceiptShareFileName("receipt", "#0001")
+        )
+        assertEquals(
+            "daily_sales_2026-12-30.png",
+            buildReceiptShareFileName("Daily Sales", "2026-12-30")
+        )
+        assertEquals(
+            "receipt_ticket.png",
+            buildReceiptShareFileName("   ", "###")
+        )
+    }
+
+    @Test
+    fun shouldShowInitialOnboarding_showsOnlyForFreshInstallsOrIncompleteFlag() {
+        assertTrue(
+            shouldShowInitialOnboarding(
+                onboardingFlag = null,
+                hasExistingProducts = false,
+                hasExistingSales = false,
+                hasCustomizedSettings = false
+            )
+        )
+        assertFalse(
+            shouldShowInitialOnboarding(
+                onboardingFlag = null,
+                hasExistingProducts = true,
+                hasExistingSales = false,
+                hasCustomizedSettings = false
+            )
+        )
+        assertFalse(
+            shouldShowInitialOnboarding(
+                onboardingFlag = null,
+                hasExistingProducts = false,
+                hasExistingSales = true,
+                hasCustomizedSettings = false
+            )
+        )
+        assertFalse(
+            shouldShowInitialOnboarding(
+                onboardingFlag = null,
+                hasExistingProducts = false,
+                hasExistingSales = false,
+                hasCustomizedSettings = true
+            )
+        )
+        assertFalse(
+            shouldShowInitialOnboarding(
+                onboardingFlag = true,
+                hasExistingProducts = false,
+                hasExistingSales = false,
+                hasCustomizedSettings = false
+            )
+        )
+        assertTrue(
+            shouldShowInitialOnboarding(
+                onboardingFlag = false,
+                hasExistingProducts = true,
+                hasExistingSales = true,
+                hasCustomizedSettings = true
+            )
+        )
+    }
+}

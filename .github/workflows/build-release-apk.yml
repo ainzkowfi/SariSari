@@ -79,6 +79,17 @@ jobs:
           BUILD_TYPE="${{ steps.variant.outputs.build_type }}"
           BUMP="${{ inputs.version_bump || 'patch' }}"
 
+          GRADLE_VERSION_NAME=$(sed -nE 's/.*versionName[[:space:]]*=.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' app/build.gradle.kts | head -n1 || true)
+          GRADLE_VERSION_CODE=$(sed -nE 's/.*versionCode[[:space:]]*=.*[^0-9]([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts | head -n1 || true)
+
+          higher_semver() {
+            local a="$1"
+            local b="$2"
+            if [ -z "$a" ]; then echo "$b"; return; fi
+            if [ -z "$b" ]; then echo "$a"; return; fi
+            printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n1
+          }
+
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RELEASE_TAG="${{ github.ref_name }}"
             VERSION_NAME="${RELEASE_TAG#v}"
@@ -88,7 +99,7 @@ jobs:
             PREV_TAG="$LATEST_TAG"
 
             if [ -z "$LATEST_TAG" ]; then
-              VERSION_NAME="1.2.0"
+              TAG_NEXT_VERSION="${GRADLE_VERSION_NAME:-1.2.0}"
             else
               CLEAN="${LATEST_TAG#v}"
               IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN"
@@ -110,8 +121,10 @@ jobs:
                   PATCH=$((PATCH + 1))
                   ;;
               esac
-              VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+              TAG_NEXT_VERSION="${MAJOR}.${MINOR}.${PATCH}"
             fi
+
+            VERSION_NAME=$(higher_semver "$TAG_NEXT_VERSION" "$GRADLE_VERSION_NAME")
 
             if [ "$BUILD_TYPE" = "debug" ]; then
               RELEASE_TAG="v${VERSION_NAME}-debug"
@@ -121,7 +134,13 @@ jobs:
           fi
 
           COMMIT_COUNT=$(git rev-list --count HEAD 2>/dev/null || echo "1")
-          VERSION_CODE=$(( COMMIT_COUNT > GITHUB_RUN_NUMBER ? COMMIT_COUNT : GITHUB_RUN_NUMBER ))
+          VERSION_CODE="$COMMIT_COUNT"
+          if [ "${GITHUB_RUN_NUMBER:-1}" -gt "$VERSION_CODE" ]; then
+            VERSION_CODE="$GITHUB_RUN_NUMBER"
+          fi
+          if [ -n "$GRADLE_VERSION_CODE" ] && [ "$GRADLE_VERSION_CODE" -gt "$VERSION_CODE" ]; then
+            VERSION_CODE="$GRADLE_VERSION_CODE"
+          fi
 
           {
             echo "CI_VERSION_CODE=${VERSION_CODE}"

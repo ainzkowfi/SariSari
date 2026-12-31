@@ -10,6 +10,7 @@ import com.example.sarisari.data.local.ProductImageStorage
 import com.example.sarisari.data.local.StoreDatabase
 import com.example.sarisari.data.local.StorePreferences
 import com.example.sarisari.data.local.StoreSettings
+import com.example.sarisari.data.local.shouldShowInitialOnboarding
 import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
@@ -34,12 +35,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+enum class OnboardingGate {
+    LOADING,
+    SHOW,
+    COMPLETED
+}
 
 enum class StockFilter(val label: String) {
     ALL("All"),
@@ -222,6 +230,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         buildDailySalesGroups(sales, saleItems, products)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _recentReceiptHints = MutableStateFlow<Map<Long, Int>>(emptyMap())
+
+    // Daily resetting chronological receipt numbers (#0001 each day)
+    val dailyReceiptNumbers: StateFlow<Map<Long, Int>> = combine(
+        repository.allSales,
+        _recentReceiptHints
+    ) { sales, hints ->
+        hints + buildDailyReceiptNumbers(sales)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     // Lookup map of saleId -> SaleTicketData for opening ticket modal from any history row
     val ticketsBySaleId: StateFlow<Map<Long, SaleTicketData>> = combine(
         repository.allSales,
@@ -274,6 +292,36 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<StoreSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StoreSettings())
+
+    private val _onboardingGate = MutableStateFlow(OnboardingGate.LOADING)
+    val onboardingGate: StateFlow<OnboardingGate> = _onboardingGate.asStateFlow()
+
+    private val _isReplayingOnboarding = MutableStateFlow(false)
+    val isReplayingOnboarding: StateFlow<Boolean> = _isReplayingOnboarding.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val flag = preferences.onboardingCompletedFlow.first()
+            val show = if (flag != null) {
+                !flag
+            } else {
+                val hasProducts = repository.allProducts.first().isNotEmpty()
+                val hasSales = repository.allSales.first().isNotEmpty()
+                val hasSavedSettings = preferences.hasAnySavedSettingFlow.first()
+                val shouldShow = shouldShowInitialOnboarding(
+                    onboardingFlag = null,
+                    hasExistingProducts = hasProducts,
+                    hasExistingSales = hasSales,
+                    hasCustomizedSettings = hasSavedSettings
+                )
+                if (!shouldShow) {
+                    preferences.setOnboardingCompleted(true)
+                }
+                shouldShow
+            }
+            _onboardingGate.value = if (show) OnboardingGate.SHOW else OnboardingGate.COMPLETED
+        }
+    }
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
@@ -593,10 +641,34 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         _cartMap.value = emptyMap()
     }
 
-    fun onBarcodeScannedForSale(barcode: String) {
+    fun setCartQuantity(product: ProductEntity, requestedQty: Int) {
+        val latest = allProducts.value.firstOrNull { it.id == product.id } ?: product
+        if (requestedQty <= 0) {
+            _cartMap.value = _cartMap.value.toMutableMap().apply { remove(latest.id) }
+            return
+        }
+        if (latest.stockQty <= 0) {
+            _cartMap.value = _cartMap.value.toMutableMap().apply { remove(latest.id) }
+            _toastMessage.tryEmit("${latest.name} is out of stock")
+            return
+        }
+        val clamped = requestedQty.coerceAtMost(latest.stockQty)
+        if (requestedQty > latest.stockQty) {
+            _toastMessage.tryEmit("Only ${latest.stockQty} left for ${latest.name}")
+        }
+        _cartMap.value = _cartMap.value.toMutableMap().apply {
+            this[latest.id] = clamped
+        }
+    }
+
+    fun onBarcodeScannedForSale(
+        barcode: String,
+        onProductResolved: (ProductEntity) -> Unit = {}
+    ) {
         viewModelScope.launch {
             val product = repository.findByBarcode(barcode)
             if (product != null) {
+                onProductResolved(product)
                 if (addToCart(product)) {
                     _toastMessage.tryEmit("Added ${product.name}")
                 }
@@ -644,6 +716,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     debtorName = if (isEffectivelyUtang) debtorName else null,
                     amountTenderedCents = amountTenderedCents
                 )
+                val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(savedSale.timestamp))
+                val existingTodayCount = dailySalesGroups.value.firstOrNull { it.dayKey == todayKey }?.transactionCount ?: 0
+                _recentReceiptHints.value = _recentReceiptHints.value + (savedSale.id to (existingTodayCount + 1))
+
                 val ticket = SaleTicketData(sale = savedSale, items = savedItems)
                 clearCart()
                 _activeTicket.value = ticket
@@ -827,6 +903,40 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferences.setVibrationEnabled(enabled) }
     }
 
+    fun completeOnboarding(
+        storeName: String,
+        lowStockThreshold: Int,
+        beepEnabled: Boolean,
+        vibrationEnabled: Boolean
+    ) {
+        viewModelScope.launch {
+            preferences.saveOnboardingSetup(
+                storeName = storeName,
+                lowStockThreshold = lowStockThreshold,
+                beepEnabled = beepEnabled,
+                vibrationEnabled = vibrationEnabled
+            )
+            _onboardingGate.value = OnboardingGate.COMPLETED
+            _isReplayingOnboarding.value = false
+        }
+    }
+
+    fun skipOnboarding() {
+        viewModelScope.launch {
+            preferences.setOnboardingCompleted(true)
+            _onboardingGate.value = OnboardingGate.COMPLETED
+            _isReplayingOnboarding.value = false
+        }
+    }
+
+    fun replayOnboarding() {
+        _isReplayingOnboarding.value = true
+    }
+
+    fun dismissReplayOnboarding() {
+        _isReplayingOnboarding.value = false
+    }
+
     suspend fun buildJsonBackup(): String {
         val json = repository.exportJson()
         preferences.setLastBackupMillis(System.currentTimeMillis())
@@ -993,4 +1103,20 @@ internal fun buildDailySalesGroups(
             )
         }
         .sortedByDescending { it.dayKey }
+}
+
+internal fun buildDailyReceiptNumbers(sales: List<SaleEntity>): Map<Long, Int> {
+    if (sales.isEmpty()) return emptyMap()
+    val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val result = HashMap<Long, Int>(sales.size)
+    sales
+        .sortedWith(compareBy<SaleEntity> { it.timestamp }.thenBy { it.id })
+        .groupBy { dayFmt.format(Date(it.timestamp)) }
+        .values
+        .forEach { daySales ->
+            daySales.forEachIndexed { index, sale ->
+                result[sale.id] = index + 1
+            }
+        }
+    return result
 }

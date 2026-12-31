@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -501,38 +500,16 @@ private fun QuickTapProductCard(
 
 
 
-            // Layer 5a: Floating top-left status pill & pinned star indicator
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-            ) {
-                if (!isOut && isLow) {
-                    StatusBadge(
-                        text = "LOW",
-                        containerColor = StoreTheme.semantics.warningContainer,
-                        contentColor = StoreTheme.semantics.warning
-                    )
-                }
-                if (product.isFavorite && product.barcode != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = if (isOut) 0.72f else 0.92f),
-                        shadowElevation = if (showPhoto) 2.dp else 0.dp,
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = "Pinned",
-                                tint = StoreTheme.semantics.warning,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
+            // Layer 5a: Floating top-left low-stock status pill
+            if (!isOut && isLow) {
+                StatusBadge(
+                    text = "LOW",
+                    containerColor = StoreTheme.semantics.warningContainer,
+                    contentColor = StoreTheme.semantics.warning,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                )
             }
 
             // Layer 5b: Floating top-right cart quantity badge
