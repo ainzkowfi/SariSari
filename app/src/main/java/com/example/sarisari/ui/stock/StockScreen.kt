@@ -69,6 +69,8 @@ import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.onboarding.MascotMood
+import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
@@ -261,6 +263,12 @@ fun StockScreen(
                     icon = Icons.Rounded.Inventory2,
                     title = "No products yet",
                     subtitle = "Tap the + button below to scan a barcode or add an item manually. You can also load starter items in Settings.",
+                    illustration = {
+                        SariSariMascotVector(
+                            mood = MascotMood.SHELF_STOCK,
+                            size = 116.dp
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 16.dp)

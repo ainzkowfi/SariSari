@@ -662,3 +662,4 @@ class StoreBusinessLogicTest {
         assertEquals(listOf("Coca-Cola Mismo", "Ice (Tub)"), quickTap.map { it.name })
     }
 }
+

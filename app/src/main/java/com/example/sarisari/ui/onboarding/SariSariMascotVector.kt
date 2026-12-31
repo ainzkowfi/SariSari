@@ -35,7 +35,9 @@ enum class MascotMood(val description: String) {
     WELCOME_WAVE("Friendly sari-sari storefront mascot waving hello"),
     STORE_SIGN("Sari-sari mascot holding a store nameplate tag"),
     SCANNER_CUE("Sari-sari mascot holding a barcode scanner with sound waves"),
-    PERMISSIONS_SHIELD("Sari-sari mascot with a checkmark shield and camera badge")
+    PERMISSIONS_SHIELD("Sari-sari mascot with a checkmark shield and camera badge"),
+    SHELF_STOCK("Sari-sari mascot with a parcel box ready to stock shelves"),
+    LEDGER_NOTE("Sari-sari mascot with a neat credit notebook and checkmark")
 }
 
 @Composable
@@ -66,7 +68,8 @@ fun SariSariMascotVector(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
-            val bobPx = floatOffset.dp.toPx()
+            val s = (size.value / 156f).coerceIn(0.55f, 1.35f)
+            val bobPx = (floatOffset * s).dp.toPx()
 
             val primary = colorScheme.primary
             val primarySoft = semantics.brandContainer
@@ -87,6 +90,8 @@ fun SariSariMascotVector(
                 MascotMood.STORE_SIGN -> amberSoft
                 MascotMood.SCANNER_CUE -> primarySoft
                 MascotMood.PERMISSIONS_SHIELD -> profitSoft
+                MascotMood.SHELF_STOCK -> amberSoft
+                MascotMood.LEDGER_NOTE -> primarySoft
             }
             drawCircle(
                 color = haloColor,
@@ -97,7 +102,7 @@ fun SariSariMascotVector(
                 color = outline.copy(alpha = 0.7f),
                 radius = w * 0.45f,
                 center = Offset(w * 0.5f, h * 0.51f),
-                style = Stroke(width = 1.5.dp.toPx())
+                style = Stroke(width = (1.5f * s).dp.toPx())
             )
 
             // Ground shadow
@@ -112,20 +117,20 @@ fun SariSariMascotVector(
             val bodyTop = h * 0.27f + bobPx
             val bodyWidth = w * 0.52f
             val bodyHeight = h * 0.52f
-            val strokePx = 2.dp.toPx()
+            val strokePx = (2f * s).dp.toPx()
 
             // Kiosk main body
             drawRoundRect(
                 color = surface,
                 topLeft = Offset(bodyLeft, bodyTop),
                 size = Size(bodyWidth, bodyHeight),
-                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                cornerRadius = CornerRadius((18f * s).dp.toPx(), (18f * s).dp.toPx())
             )
             drawRoundRect(
                 color = ink.copy(alpha = 0.16f),
                 topLeft = Offset(bodyLeft, bodyTop),
                 size = Size(bodyWidth, bodyHeight),
-                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                cornerRadius = CornerRadius((18f * s).dp.toPx(), (18f * s).dp.toPx()),
                 style = Stroke(width = strokePx)
             )
 
@@ -138,23 +143,23 @@ fun SariSariMascotVector(
                 color = canvasBg,
                 topLeft = Offset(winLeft, winTop),
                 size = Size(winWidth, winHeight),
-                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                cornerRadius = CornerRadius((12f * s).dp.toPx(), (12f * s).dp.toPx())
             )
             drawRoundRect(
                 color = outline,
                 topLeft = Offset(winLeft, winTop),
                 size = Size(winWidth, winHeight),
-                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                style = Stroke(width = 1.2.dp.toPx())
+                cornerRadius = CornerRadius((12f * s).dp.toPx(), (12f * s).dp.toPx()),
+                style = Stroke(width = (1.2f * s).dp.toPx())
             )
 
             // Counter ledge sill below window
-            val sillTop = winTop + winHeight - 2.dp.toPx()
+            val sillTop = winTop + winHeight - (2f * s).dp.toPx()
             drawRoundRect(
                 color = amber,
-                topLeft = Offset(winLeft - 5.dp.toPx(), sillTop),
-                size = Size(winWidth + 10.dp.toPx(), 8.dp.toPx()),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                topLeft = Offset(winLeft - (5f * s).dp.toPx(), sillTop),
+                size = Size(winWidth + (10f * s).dp.toPx(), (8f * s).dp.toPx()),
+                cornerRadius = CornerRadius((4f * s).dp.toPx(), (4f * s).dp.toPx())
             )
 
             // Striped scalloped sari-sari awning across the top
@@ -165,25 +170,26 @@ fun SariSariMascotVector(
                 height = h * 0.145f,
                 stripeA = primary,
                 stripeB = amberSoft,
-                borderColor = ink.copy(alpha = 0.18f)
+                borderColor = ink.copy(alpha = 0.18f),
+                scale = s
             )
 
             // Cheerful mascot face inside the counter window
             val faceCenterX = winLeft + winWidth * 0.5f
             val eyeY = winTop + winHeight * 0.43f
             val eyeOffset = winWidth * 0.21f
-            val eyeRadius = 3.6.dp.toPx()
+            val eyeRadius = (3.6f * s).dp.toPx()
 
             // Rosy cheeks
             drawOval(
                 color = blush,
-                topLeft = Offset(faceCenterX - eyeOffset - 7.dp.toPx(), eyeY + 3.dp.toPx()),
-                size = Size(9.dp.toPx(), 5.5.dp.toPx())
+                topLeft = Offset(faceCenterX - eyeOffset - (7f * s).dp.toPx(), eyeY + (3f * s).dp.toPx()),
+                size = Size((9f * s).dp.toPx(), (5.5f * s).dp.toPx())
             )
             drawOval(
                 color = blush,
-                topLeft = Offset(faceCenterX + eyeOffset - 2.dp.toPx(), eyeY + 3.dp.toPx()),
-                size = Size(9.dp.toPx(), 5.5.dp.toPx())
+                topLeft = Offset(faceCenterX + eyeOffset - (2f * s).dp.toPx(), eyeY + (3f * s).dp.toPx()),
+                size = Size((9f * s).dp.toPx(), (5.5f * s).dp.toPx())
             )
 
             // Eyes with specular highlights
@@ -192,25 +198,25 @@ fun SariSariMascotVector(
             drawCircle(
                 color = Color.White,
                 radius = eyeRadius * 0.36f,
-                center = Offset(faceCenterX - eyeOffset - 1.dp.toPx(), eyeY - 1.dp.toPx())
+                center = Offset(faceCenterX - eyeOffset - (1f * s).dp.toPx(), eyeY - (1f * s).dp.toPx())
             )
             drawCircle(
                 color = Color.White,
                 radius = eyeRadius * 0.36f,
-                center = Offset(faceCenterX + eyeOffset - 1.dp.toPx(), eyeY - 1.dp.toPx())
+                center = Offset(faceCenterX + eyeOffset - (1f * s).dp.toPx(), eyeY - (1f * s).dp.toPx())
             )
 
             // Happy smile
             val smilePath = Path().apply {
                 val smileW = winWidth * 0.22f
-                val smileY = eyeY + 5.dp.toPx()
+                val smileY = eyeY + (5f * s).dp.toPx()
                 moveTo(faceCenterX - smileW * 0.5f, smileY)
-                quadraticTo(faceCenterX, smileY + 8.dp.toPx(), faceCenterX + smileW * 0.5f, smileY)
+                quadraticTo(faceCenterX, smileY + (8f * s).dp.toPx(), faceCenterX + smileW * 0.5f, smileY)
             }
             drawPath(
                 path = smilePath,
                 color = ink,
-                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = (2.2f * s).dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Step-specific contextual props & sparkles
@@ -218,7 +224,7 @@ fun SariSariMascotVector(
                 MascotMood.WELCOME_WAVE -> {
                     // Friendly waving arm on left
                     val armPath = Path().apply {
-                        moveTo(bodyLeft + 2.dp.toPx(), bodyTop + bodyHeight * 0.55f)
+                        moveTo(bodyLeft + (2f * s).dp.toPx(), bodyTop + bodyHeight * 0.55f)
                         quadraticTo(
                             bodyLeft - w * 0.08f,
                             bodyTop + bodyHeight * 0.44f,
@@ -229,28 +235,28 @@ fun SariSariMascotVector(
                     drawPath(
                         path = armPath,
                         color = primary,
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = (6f * s).dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawCircle(
                         color = amberSoft,
-                        radius = 5.5.dp.toPx(),
+                        radius = (5.5f * s).dp.toPx(),
                         center = Offset(bodyLeft - w * 0.115f, bodyTop + bodyHeight * 0.24f)
                     )
                     drawCircle(
                         color = amber,
-                        radius = 5.5.dp.toPx(),
+                        radius = (5.5f * s).dp.toPx(),
                         center = Offset(bodyLeft - w * 0.115f, bodyTop + bodyHeight * 0.24f),
-                        style = Stroke(width = 1.6.dp.toPx())
+                        style = Stroke(width = (1.6f * s).dp.toPx())
                     )
                     // Sparkle star top-right
                     drawSparkle(
                         center = Offset(w * 0.82f, h * 0.24f + bobPx * 0.6f),
-                        radius = 7.dp.toPx(),
+                        radius = (7f * s).dp.toPx(),
                         color = amber
                     )
                     drawCircle(
                         color = primary,
-                        radius = 3.dp.toPx(),
+                        radius = (3f * s).dp.toPx(),
                         center = Offset(w * 0.17f, h * 0.25f - bobPx * 0.5f)
                     )
                 }
@@ -419,6 +425,103 @@ fun SariSariMascotVector(
                         style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
+                MascotMood.SHELF_STOCK -> {
+                    // Neat parcel box on lower-right with a tiny sparkle on top-left
+                    val boxW = (28f * s).dp.toPx()
+                    val boxH = (24f * s).dp.toPx()
+                    val boxLeft = w * 0.68f
+                    val boxTop = h * 0.62f + bobPx * 0.5f
+                    drawRoundRect(
+                        color = amberSoft,
+                        topLeft = Offset(boxLeft, boxTop),
+                        size = Size(boxW, boxH),
+                        cornerRadius = CornerRadius((6f * s).dp.toPx(), (6f * s).dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = amber,
+                        topLeft = Offset(boxLeft, boxTop),
+                        size = Size(boxW, boxH),
+                        cornerRadius = CornerRadius((6f * s).dp.toPx(), (6f * s).dp.toPx()),
+                        style = Stroke(width = (1.8f * s).dp.toPx())
+                    )
+                    // Box tape stripe
+                    drawRoundRect(
+                        color = primary.copy(alpha = 0.85f),
+                        topLeft = Offset(boxLeft + boxW * 0.36f, boxTop),
+                        size = Size(boxW * 0.28f, boxH * 0.42f),
+                        cornerRadius = CornerRadius((2f * s).dp.toPx(), (2f * s).dp.toPx())
+                    )
+                    // Floating plus pill top-right
+                    val badgeCenter = Offset(w * 0.82f, h * 0.24f + bobPx * 0.6f)
+                    drawCircle(color = profit, radius = (10f * s).dp.toPx(), center = badgeCenter)
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(badgeCenter.x - (4f * s).dp.toPx(), badgeCenter.y),
+                        end = Offset(badgeCenter.x + (4f * s).dp.toPx(), badgeCenter.y),
+                        strokeWidth = (2.2f * s).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(badgeCenter.x, badgeCenter.y - (4f * s).dp.toPx()),
+                        end = Offset(badgeCenter.x, badgeCenter.y + (4f * s).dp.toPx()),
+                        strokeWidth = (2.2f * s).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawSparkle(
+                        center = Offset(w * 0.17f, h * 0.30f - bobPx * 0.4f),
+                        radius = (6f * s).dp.toPx(),
+                        color = amber
+                    )
+                }
+
+                MascotMood.LEDGER_NOTE -> {
+                    // Clean mini notebook badge lower-right
+                    val padW = (24f * s).dp.toPx()
+                    val padH = (28f * s).dp.toPx()
+                    val padLeft = w * 0.70f
+                    val padTop = h * 0.60f + bobPx * 0.4f
+                    drawRoundRect(
+                        color = surface,
+                        topLeft = Offset(padLeft, padTop),
+                        size = Size(padW, padH),
+                        cornerRadius = CornerRadius((6f * s).dp.toPx(), (6f * s).dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(padLeft, padTop),
+                        size = Size(padW, padH),
+                        cornerRadius = CornerRadius((6f * s).dp.toPx(), (6f * s).dp.toPx()),
+                        style = Stroke(width = (1.8f * s).dp.toPx())
+                    )
+                    val lineInset = (5f * s).dp.toPx()
+                    drawLine(
+                        color = primary,
+                        start = Offset(padLeft + lineInset, padTop + padH * 0.32f),
+                        end = Offset(padLeft + padW - lineInset, padTop + padH * 0.32f),
+                        strokeWidth = (2f * s).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = inkMuted.copy(alpha = 0.55f),
+                        start = Offset(padLeft + lineInset, padTop + padH * 0.54f),
+                        end = Offset(padLeft + padW - lineInset * 1.4f, padTop + padH * 0.54f),
+                        strokeWidth = (1.8f * s).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = profit,
+                        start = Offset(padLeft + lineInset, padTop + padH * 0.76f),
+                        end = Offset(padLeft + padW - lineInset * 1.1f, padTop + padH * 0.76f),
+                        strokeWidth = (2f * s).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawSparkle(
+                        center = Offset(w * 0.18f, h * 0.28f + bobPx * 0.5f),
+                        radius = (5.5f * s).dp.toPx(),
+                        color = primary
+                    )
+                }
             }
         }
     }
@@ -431,7 +534,8 @@ private fun DrawScope.drawStripedAwning(
     height: Float,
     stripeA: Color,
     stripeB: Color,
-    borderColor: Color
+    borderColor: Color,
+    scale: Float = 1f
 ) {
     val stripes = 5
     val stripeWidth = width / stripes
@@ -465,8 +569,8 @@ private fun DrawScope.drawStripedAwning(
         color = borderColor,
         topLeft = Offset(left, top),
         size = Size(width, rectHeight),
-        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-        style = Stroke(width = 1.5.dp.toPx())
+        cornerRadius = CornerRadius((8f * scale).dp.toPx(), (8f * scale).dp.toPx()),
+        style = Stroke(width = (1.5f * scale).dp.toPx())
     )
 }
 

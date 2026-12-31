@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +84,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,24 +96,55 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.sarisari.data.local.StoreSettings
+import com.example.sarisari.data.local.dto.toPesoString
+import com.example.sarisari.data.local.entity.ProductEntity
+import com.example.sarisari.scanner.BarcodeScannerOverlay
 import com.example.sarisari.scanner.ScanFeedback
+import com.example.sarisari.ui.inventory.ProductFormSheet
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
 
-private const val ONBOARDING_PAGE_COUNT = 4
+private const val ONBOARDING_PAGE_COUNT = 5
 
 @Composable
 fun OnboardingScreen(
     initialSettings: StoreSettings,
+    products: List<ProductEntity>,
     isReplay: Boolean,
+    onAddProduct: (
+        name: String,
+        barcode: String?,
+        unitsPerPack: Int,
+        costPriceCents: Long,
+        sellingPriceCents: Long,
+        stockQty: Int,
+        reorderThreshold: Int,
+        isFavorite: Boolean,
+        imagePath: String?,
+        onSaved: () -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit,
+    onDeleteProduct: (ProductEntity) -> Unit,
     onComplete: (storeName: String, lowStockThreshold: Int, beepEnabled: Boolean, vibrationEnabled: Boolean) -> Unit,
     onSkip: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGE_COUNT })
+
+    val hideKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        hideKeyboard()
+    }
 
     var storeNameInput by remember(initialSettings.storeName) {
         mutableStateOf(
@@ -133,6 +169,13 @@ fun OnboardingScreen(
     var cameraGranted by remember { mutableStateOf(hasCameraPermission(context)) }
     var updatesInstallGranted by remember { mutableStateOf(canInstallAppUpdates(context)) }
     var hasPromptedCamera by remember { mutableStateOf(false) }
+
+    // Step 5 product creation modal & scanner state
+    var showOnboardingProductForm by remember { mutableStateOf(false) }
+    var scannedPrefillBarcode by remember { mutableStateOf<String?>(null) }
+    var step5Error by remember { mutableStateOf<String?>(null) }
+    var step5Status by remember { mutableStateOf<String?>(null) }
+    var showOnboardingScanner by remember { mutableStateOf(false) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -159,15 +202,77 @@ fun OnboardingScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val resolvedLowStock = (lowStockInput.toIntOrNull() ?: initialSettings.lowStockThreshold).coerceAtLeast(0)
+
+    if (showOnboardingScanner) {
+        BackHandler { showOnboardingScanner = false }
+        BarcodeScannerOverlay(
+            beepEnabled = beepEnabled,
+            vibrationEnabled = vibrationEnabled,
+            title = "Scan a product barcode",
+            onBarcodeScanned = { code ->
+                showOnboardingScanner = false
+                val exists = products.any { it.barcode == code }
+                if (exists) {
+                    step5Error = "Barcode $code is already in your store."
+                    step5Status = null
+                } else {
+                    scannedPrefillBarcode = code
+                    step5Error = null
+                    step5Status = null
+                    showOnboardingProductForm = true
+                }
+            },
+            onDismiss = { showOnboardingScanner = false }
+        )
+        return
+    }
+
+    if (showOnboardingProductForm) {
+        ProductFormSheet(
+            existing = null,
+            prefillBarcode = scannedPrefillBarcode,
+            isUnknownBarcodeMode = false,
+            onDismiss = {
+                showOnboardingProductForm = false
+                scannedPrefillBarcode = null
+            },
+            onSave = { name, barcode, unitsPerPack, costPriceCents, sellingPriceCents, stockQty, _, isFavorite, imagePath ->
+                onAddProduct(
+                    name,
+                    barcode,
+                    unitsPerPack,
+                    costPriceCents,
+                    sellingPriceCents,
+                    stockQty,
+                    resolvedLowStock,
+                    isFavorite,
+                    imagePath,
+                    {
+                        showOnboardingProductForm = false
+                        scannedPrefillBarcode = null
+                        step5Error = null
+                        step5Status = "Added \"$name\""
+                    },
+                    { msg ->
+                        showOnboardingProductForm = false
+                        scannedPrefillBarcode = null
+                        step5Error = msg
+                        step5Status = null
+                    }
+                )
+            }
+        )
+    }
+
     BackHandler(enabled = pagerState.currentPage > 0 || isReplay) {
+        hideKeyboard()
         if (pagerState.currentPage > 0) {
             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
         } else if (isReplay) {
             onSkip()
         }
     }
-
-    val resolvedLowStock = (lowStockInput.toIntOrNull() ?: initialSettings.lowStockThreshold).coerceAtLeast(0)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -201,7 +306,10 @@ fun OnboardingScreen(
                 }
 
                 TextButton(
-                    onClick = onSkip,
+                    onClick = {
+                        hideKeyboard()
+                        onSkip()
+                    },
                     modifier = Modifier.testTag("onboarding_skip_button")
                 ) {
                     Text(
@@ -278,6 +386,23 @@ fun OnboardingScreen(
                                     }
                                 }
                             )
+                            4 -> StockYourShelvesStepContent(
+                                products = products,
+                                errorMessage = step5Error,
+                                statusMessage = step5Status,
+                                onAddManually = {
+                                    hideKeyboard()
+                                    step5Error = null
+                                    scannedPrefillBarcode = null
+                                    showOnboardingProductForm = true
+                                },
+                                onAddViaScanner = {
+                                    hideKeyboard()
+                                    step5Error = null
+                                    showOnboardingScanner = true
+                                },
+                                onDeleteProduct = onDeleteProduct
+                            )
                         }
                         Spacer(Modifier.height(16.dp))
                     }
@@ -340,6 +465,7 @@ fun OnboardingScreen(
                         if (pagerState.currentPage > 0) {
                             OutlinedButton(
                                 onClick = {
+                                    hideKeyboard()
                                     scope.launch {
                                         pagerState.animateScrollToPage(pagerState.currentPage - 1)
                                     }
@@ -363,6 +489,7 @@ fun OnboardingScreen(
                         val isLastPage = pagerState.currentPage == ONBOARDING_PAGE_COUNT - 1
                         Button(
                             onClick = {
+                                hideKeyboard()
                                 if (!isLastPage) {
                                     scope.launch {
                                         pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -386,7 +513,7 @@ fun OnboardingScreen(
                                 text = when {
                                     !isLastPage -> "Next"
                                     isReplay -> "Save & Return"
-                                    else -> "Finish Setup"
+                                    else -> "Finish & Start Selling"
                                 },
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -798,6 +925,171 @@ private fun PermissionsStepContent(
     Spacer(Modifier.height(12.dp))
     OnboardingTipCard(
         tip = "Store Tip: Your sales and inventory stay 100% private on your phone. You can skip updates access and enable it later."
+    )
+}
+
+@Composable
+private fun StockYourShelvesStepContent(
+    products: List<ProductEntity>,
+    errorMessage: String?,
+    statusMessage: String?,
+    onAddManually: () -> Unit,
+    onAddViaScanner: () -> Unit,
+    onDeleteProduct: (ProductEntity) -> Unit
+) {
+    SariSariMascotVector(mood = MascotMood.SHELF_STOCK, size = 124.dp)
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "Stock Your Shelves",
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        textAlign = TextAlign.Center
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = "Add your first products manually or scan their barcodes. No-SKU items appear on the Quick-Tap Grid automatically.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center
+    )
+    Spacer(Modifier.height(20.dp))
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Button(
+            onClick = onAddManually,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("onboarding_add_manual_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Add Manually", style = MaterialTheme.typography.labelLarge)
+        }
+
+        OutlinedButton(
+            onClick = onAddViaScanner,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("onboarding_add_scanner_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.QrCodeScanner,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Add via Scanner", style = MaterialTheme.typography.labelLarge)
+        }
+
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = StoreTheme.semantics.danger,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else if (statusMessage != null) {
+            Text(
+                text = statusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = StoreTheme.semantics.profit,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (products.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, StoreTheme.semantics.divider),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(vertical = 10.dp)) {
+                Text(
+                    text = "Added Products (${products.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                )
+                val previewItems = remember(products) { products.sortedByDescending { it.id }.take(12) }
+                previewItems.forEachIndexed { idx, prod ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = prod.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append(prod.sellingPriceCents.toPesoString())
+                                    append(" · ${prod.stockQty} pcs")
+                                    if (prod.barcode == null) append(" · No SKU")
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeleteProduct(prod) },
+                            modifier = Modifier.testTag("onboarding_delete_product_${prod.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove ${prod.name}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (idx < previewItems.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = StoreTheme.semantics.divider,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                }
+                if (products.size > 12) {
+                    Text(
+                        text = "...and ${products.size - 12} more items in Stock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+    OnboardingTipCard(
+        tip = "Store Tip: You can skip this step and add items anytime from the Stock tab."
     )
 }
 

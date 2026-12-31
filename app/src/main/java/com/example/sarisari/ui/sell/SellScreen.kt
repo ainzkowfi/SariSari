@@ -81,6 +81,8 @@ import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.onboarding.MascotMood
+import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.CardPriceStyle
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.StoreTheme
@@ -229,6 +231,12 @@ fun SellScreen(
                     icon = Icons.Rounded.GridView,
                     title = if (products.isEmpty()) "Quick-tap grid is empty" else "No pinned items yet",
                     subtitle = "Click Edit Grid on the top right to add products. No SKU products will be added automatically.",
+                    illustration = {
+                        SariSariMascotVector(
+                            mood = MascotMood.WELCOME_WAVE,
+                            size = 116.dp
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .padding(bottom = bottomNavInset)

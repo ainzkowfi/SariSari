@@ -261,7 +261,27 @@ fun SariSariApp(viewModel: StoreViewModel) {
     if (onboardingGate == OnboardingGate.SHOW || isReplayingOnboarding) {
         OnboardingScreen(
             initialSettings = settings,
+            products = products,
             isReplay = isReplayingOnboarding,
+            onAddProduct = { name, barcode, unitsPerPack, costPriceCents, sellingPriceCents, stockQty, reorderThreshold, isFavorite, imagePath, onSaved, onError ->
+                viewModel.saveProduct(
+                    existing = null,
+                    name = name,
+                    barcode = barcode,
+                    unitsPerPack = unitsPerPack,
+                    costPriceCents = costPriceCents,
+                    sellingPriceCents = sellingPriceCents,
+                    stockQty = stockQty,
+                    reorderThreshold = reorderThreshold,
+                    isFavorite = isFavorite,
+                    imagePath = imagePath,
+                    onSaved = { onSaved() },
+                    onError = onError
+                )
+            },
+            onDeleteProduct = { prod ->
+                viewModel.deleteProduct(prod)
+            },
             onComplete = { storeName, lowStockThreshold, beepEnabled, vibrationEnabled ->
                 viewModel.completeOnboarding(
                     storeName = storeName,

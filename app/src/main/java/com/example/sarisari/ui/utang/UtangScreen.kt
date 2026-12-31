@@ -90,6 +90,8 @@ import com.example.sarisari.ui.components.SummaryAmountCard
 import com.example.sarisari.ui.components.applyKeypadDigit
 import com.example.sarisari.ui.components.buildPaymentQuickKeys
 import com.example.sarisari.ui.components.formatCentsForKeypad
+import com.example.sarisari.ui.onboarding.MascotMood
+import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -268,6 +270,12 @@ fun UtangScreen(
                 icon = Icons.Rounded.AccountCircle,
                 title = "No utang records yet",
                 subtitle = "Select UTANG when charging a sale on the Sell tab, enter the debtor name, and their items and timestamps will automatically append here.",
+                illustration = {
+                    SariSariMascotVector(
+                        mood = MascotMood.LEDGER_NOTE,
+                        size = 116.dp
+                    )
+                },
                 modifier = Modifier
                     .weight(1f)
                     .padding(bottom = bottomNavInset)

@@ -776,7 +776,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         isFavorite: Boolean,
         imagePath: String? = null,
         addToCartAfterSave: Boolean = false,
-        onSaved: (ProductEntity) -> Unit = {}
+        onSaved: (ProductEntity) -> Unit = {},
+        onError: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
             try {
@@ -823,7 +824,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     onSaved(updated)
                 }
             } catch (e: Exception) {
-                _toastMessage.tryEmit("Failed to save item (duplicate barcode?)")
+                val message = "Failed to save item (duplicate barcode?)"
+                _toastMessage.tryEmit(message)
+                onError(message)
             }
         }
     }
