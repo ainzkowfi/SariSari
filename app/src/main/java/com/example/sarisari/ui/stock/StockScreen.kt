@@ -46,8 +46,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -71,7 +75,6 @@ import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
-import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
 import java.io.File
@@ -223,7 +226,20 @@ fun StockScreen(
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(end = 28.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0.0f to Color.Black,
+                                    0.90f to Color.Black,
+                                    1.0f to Color.Transparent
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
                 ) {
                     items(StockFilter.entries) { filter ->
                         val countSuffix = when (filter) {
@@ -242,18 +258,6 @@ fun StockScreen(
                         )
                     }
                 }
-                // Subtle right-edge fade cue signaling horizontal scroll
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(28.dp)
-                        .height(48.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, PrimaryCanvas)
-                            )
-                        )
-                )
             }
 
             Spacer(Modifier.height(10.dp))

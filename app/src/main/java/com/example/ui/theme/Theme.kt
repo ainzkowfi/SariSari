@@ -1,5 +1,9 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -8,7 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Immutable
@@ -21,7 +28,9 @@ data class SariSariSemanticColors(
     val dangerContainer: Color,
     val divider: Color,
     val brandContainer: Color,
-    val cardSubtle: Color
+    val cardSubtle: Color,
+    val headerWashTop: Color,
+    val headerWashMid: Color
 )
 
 private val LightSemanticColors = SariSariSemanticColors(
@@ -33,7 +42,9 @@ private val LightSemanticColors = SariSariSemanticColors(
     dangerContainer = MutedClaySoft,
     divider = HairlineDivider,
     brandContainer = AccentTealSoft,
-    cardSubtle = SecondaryStone
+    cardSubtle = SecondaryStone,
+    headerWashTop = HeaderWashTop,
+    headerWashMid = HeaderWashMid
 )
 
 val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -90,4 +101,32 @@ object StoreTheme {
     val semantics: SariSariSemanticColors
         @Composable
         get() = LocalSemanticColors.current
+}
+
+/**
+ * Soft botanical sage-teal top atmospheric wash that melts seamlessly into [PrimaryCanvas].
+ * Drawn behind headers and status bars to add depth without reducing card/text legibility.
+ */
+@Composable
+fun AppHeaderWash(
+    modifier: Modifier = Modifier,
+    height: Dp = 260.dp
+) {
+    val top = StoreTheme.semantics.headerWashTop
+    val mid = StoreTheme.semantics.headerWashMid
+    val base = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to top,
+                        0.45f to mid,
+                        1.0f to base.copy(alpha = 0f)
+                    )
+                )
+            )
+    )
 }

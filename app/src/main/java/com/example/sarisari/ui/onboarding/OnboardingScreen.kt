@@ -103,6 +103,7 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.scanner.BarcodeScannerOverlay
 import com.example.sarisari.scanner.ScanFeedback
 import com.example.sarisari.ui.inventory.ProductFormSheet
+import com.example.ui.theme.AppHeaderWash
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
 
@@ -274,10 +275,16 @@ fun OnboardingScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing
-    ) { innerPadding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AppHeaderWash(modifier = Modifier.align(Alignment.TopCenter))
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing
+        ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -528,6 +535,7 @@ fun OnboardingScreen(
                 }
             }
         }
+    }
     }
 }
 

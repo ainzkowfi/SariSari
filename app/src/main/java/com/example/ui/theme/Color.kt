@@ -2,20 +2,22 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Light Mode Only — 60 / 30 / 10 subtle editorial retail palette
-// 60% Primary: soft warm alabaster canvas + crisp white cards
-val PrimaryCanvas = Color(0xFFF6F5F1)
+// Light Mode Only — 60 / 30 / 10 warm editorial retail palette
+// 60% Primary: deeper warm stone canvas so crisp white cards visibly float
+val PrimaryCanvas = Color(0xFFECEAE3)
 val CardSurface = Color(0xFFFFFFFF)
 
-// 30% Secondary: muted warm stone containers, hairlines, and ink tones
-val SecondaryStone = Color(0xFFEAE7E0)
-val HairlineDivider = Color(0xFFDFDBD2)
+// 30% Secondary: muted warm stone containers, hairlines, and crisp ink tones
+val SecondaryStone = Color(0xFFE2DFD6)
+val HairlineDivider = Color(0xFFD5D1C7)
 val InkPrimary = Color(0xFF242320)
-val InkSecondary = Color(0xFF6D6A62)
+val InkSecondary = Color(0xFF5A5750)
 
-// 10% Accent: subtle botanical sage-teal
+// 10% Accent: subtle botanical sage-teal + soft top header wash
 val AccentTeal = Color(0xFF2B6E67)
-val AccentTealSoft = Color(0xFFE4EEEC)
+val AccentTealSoft = Color(0xFFE0ECE9)
+val HeaderWashTop = Color(0xFFD4E5E1)
+val HeaderWashMid = Color(0xFFE4ECE9)
 
 // Restrained tonal status colors harmonized with the calm light palette
 val MutedProfit = Color(0xFF2B6E52)

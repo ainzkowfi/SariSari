@@ -96,6 +96,7 @@ import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
 import com.example.sarisari.ui.utang.UtangScreen
+import com.example.ui.theme.AppHeaderWash
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -477,6 +478,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
         )
 
         Box(modifier = Modifier.fillMaxSize()) {
+            AppHeaderWash(modifier = Modifier.align(Alignment.TopCenter))
             Row(
                 modifier = Modifier
                     .fillMaxSize()
