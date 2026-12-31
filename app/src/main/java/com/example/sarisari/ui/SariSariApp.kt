@@ -93,6 +93,7 @@ import com.example.sarisari.ui.stock.StockScreen
 import com.example.sarisari.ui.utang.UtangScreen
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -157,7 +158,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
     var showSettingsSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        viewModel.toastMessage.collect { msg ->
+        viewModel.toastMessage.collectLatest { msg ->
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
         }
     }
@@ -238,33 +240,49 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val utangBadgeCount = remember(debtorLedgers) { debtorLedgers.count { it.balanceCents > 0L } }
 
     if (showScanner) {
-        BackHandler { showScanner = false }
+        val dismissScanner = {
+            val hasCartItems = cartLines.isNotEmpty() || pendingRemovedCartItem != null
+            showScanner = false
+            if (scannerMode == ScannerMode.SELL && hasCartItems) {
+                showCurrentSale = true
+            }
+        }
+        BackHandler(onBack = dismissScanner)
         val scannerTitle = when (scannerMode) {
             ScannerMode.SELL -> "Scan product to add to cart"
             ScannerMode.RESTOCK -> "Scan product to restock or add"
         }
-        BarcodeScannerOverlay(
-            beepEnabled = settings.beepEnabled,
-            vibrationEnabled = settings.vibrationEnabled,
-            title = scannerTitle,
-            onBarcodeScanned = { code ->
-                when (scannerMode) {
-                    ScannerMode.SELL -> viewModel.onBarcodeScannedForSale(code)
-                    ScannerMode.RESTOCK -> {
-                        showScanner = false
-                        scope.launch {
-                            val existing = viewModel.repository.findByBarcode(code)
-                            if (existing != null) {
-                                restockingProduct = existing
-                            } else {
-                                viewModel.promptUnknownBarcode(code)
+        Box(modifier = Modifier.fillMaxSize()) {
+            BarcodeScannerOverlay(
+                beepEnabled = settings.beepEnabled,
+                vibrationEnabled = settings.vibrationEnabled,
+                title = scannerTitle,
+                onBarcodeScanned = { code ->
+                    when (scannerMode) {
+                        ScannerMode.SELL -> viewModel.onBarcodeScannedForSale(code)
+                        ScannerMode.RESTOCK -> {
+                            showScanner = false
+                            scope.launch {
+                                val existing = viewModel.repository.findByBarcode(code)
+                                if (existing != null) {
+                                    restockingProduct = existing
+                                } else {
+                                    viewModel.promptUnknownBarcode(code)
+                                }
                             }
                         }
                     }
-                }
-            },
-            onDismiss = { showScanner = false }
-        )
+                },
+                onDismiss = dismissScanner
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+            )
+        }
         return
     }
 

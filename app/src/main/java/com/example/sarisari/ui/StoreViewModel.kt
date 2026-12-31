@@ -43,7 +43,7 @@ import java.util.Locale
 
 enum class StockFilter(val label: String) {
     ALL("All"),
-    TO_BUY("To Buy"),
+    TO_BUY("Low Stock"),
     FAVORITES("Quick-Tap"),
     NO_BARCODE("No Barcode")
 }
@@ -601,7 +601,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     _toastMessage.tryEmit("Added ${product.name}")
                 }
             } else {
-                _unknownBarcodePrompt.value = barcode
+                _toastMessage.tryEmit("Product doesn't exist.")
             }
         }
     }

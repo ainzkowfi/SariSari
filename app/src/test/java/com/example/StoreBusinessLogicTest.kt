@@ -8,12 +8,20 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
+import com.example.sarisari.ui.DailyItemSalesSummary
+import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.DebtorLedgerSummary
 import com.example.sarisari.ui.PeriodFinancials
 import com.example.sarisari.ui.UtangEntryRecord
 import com.example.sarisari.ui.buildDailySalesGroups
 import com.example.sarisari.ui.buildDebtorLedgerSummary
+import com.example.sarisari.ui.insights.HottestPeriod
+import com.example.sarisari.ui.insights.buildLast7DaysSeries
+import com.example.sarisari.ui.insights.buildTopHottestProducts
+import com.example.sarisari.ui.insights.computeMonthHeatmapSummary
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -393,4 +401,135 @@ class StoreBusinessLogicTest {
         assertEquals(1000L, summary.totalPaidCents)
         assertEquals(2000L, summary.balanceCents)
     }
+
+    @Test
+    fun buildLast7DaysSeries_fillsMissingDaysAndEndsToday() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 30, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayMillis = cal.timeInMillis
+        val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+        val todayKey = keyFmt.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -3)
+        val threeDaysAgoKey = keyFmt.format(cal.time)
+
+        val salesByDay = mapOf(
+            threeDaysAgoKey to DailySalesGroup(
+                dayKey = threeDaysAgoKey,
+                displayLabel = "3 days ago",
+                totalSalesCents = 42000L,
+                transactionCount = 3,
+                itemsSold = emptyList(),
+                tickets = emptyList()
+            ),
+            todayKey to DailySalesGroup(
+                dayKey = todayKey,
+                displayLabel = "Today",
+                totalSalesCents = 85000L,
+                transactionCount = 5,
+                itemsSold = emptyList(),
+                tickets = emptyList()
+            )
+        )
+
+        val series = buildLast7DaysSeries(salesByDay, nowMillis = todayMillis)
+        assertEquals(7, series.size)
+        assertEquals("2026-12-24", series.first().dayKey)
+        assertEquals("2026-12-30", series.last().dayKey)
+        assertEquals(0L, series[0].salesCents)
+        assertEquals(42000L, series[3].salesCents)
+        assertEquals(0L, series[4].salesCents)
+        assertEquals(85000L, series.last().salesCents)
+    }
+
+    @Test
+    fun computeMonthHeatmapSummary_calculatesMonthTotalsActiveDaysAndPeak() {
+        val salesByDay = mapOf(
+            "2026-11-30" to DailySalesGroup("2026-11-30", "Nov 30", 90000L, 4, emptyList(), emptyList()),
+            "2026-12-05" to DailySalesGroup("2026-12-05", "Dec 5", 25000L, 2, emptyList(), emptyList()),
+            "2026-12-12" to DailySalesGroup("2026-12-12", "Dec 12", 0L, 0, emptyList(), emptyList()),
+            "2026-12-20" to DailySalesGroup("2026-12-20", "Dec 20", 65000L, 5, emptyList(), emptyList())
+        )
+
+        val decSummary = computeMonthHeatmapSummary(2026, Calendar.DECEMBER, salesByDay)
+        assertEquals(90000L, decSummary.totalSalesCents)
+        assertEquals(2, decSummary.activeDays)
+        assertEquals(65000L, decSummary.maxDaySalesCents)
+
+        val janSummary = computeMonthHeatmapSummary(2026, Calendar.JANUARY, salesByDay)
+        assertEquals(0L, janSummary.totalSalesCents)
+        assertEquals(0, janSummary.activeDays)
+        assertEquals(0L, janSummary.maxDaySalesCents)
+    }
+
+    @Test
+    fun buildTopHottestProducts_aggregatesFiltersAndBreaksTiesByRevenue() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 30, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val nowMillis = cal.timeInMillis
+
+        val groups = listOf(
+            DailySalesGroup(
+                dayKey = "2026-12-30",
+                displayLabel = "Today",
+                totalSalesCents = 10000L,
+                transactionCount = 2,
+                itemsSold = listOf(
+                    DailyItemSalesSummary(1L, "Egg Medium", 10, 9000L),
+                    DailyItemSalesSummary(2L, "Coke Mismo", 5, 11000L),
+                    DailyItemSalesSummary(3L, "Pancit Canton", 5, 7500L)
+                ),
+                tickets = emptyList()
+            ),
+            DailySalesGroup(
+                dayKey = "2026-12-15",
+                displayLabel = "Dec 15",
+                totalSalesCents = 20000L,
+                transactionCount = 3,
+                itemsSold = listOf(
+                    DailyItemSalesSummary(3L, "Pancit Canton", 20, 30000L),
+                    DailyItemSalesSummary(4L, "Kopiko Blanca", 12, 18000L),
+                    DailyItemSalesSummary(5L, "Soy Sauce", 8, 12000L),
+                    DailyItemSalesSummary(6L, "Vinegar", 6, 9000L),
+                    DailyItemSalesSummary(7L, "Candy", 2, 400L)
+                ),
+                tickets = emptyList()
+            ),
+            DailySalesGroup(
+                dayKey = "2026-11-28",
+                displayLabel = "Nov 28",
+                totalSalesCents = 50000L,
+                transactionCount = 4,
+                itemsSold = listOf(
+                    DailyItemSalesSummary(7L, "Candy", 40, 8000L)
+                ),
+                tickets = emptyList()
+            )
+        )
+
+        val todayTop = buildTopHottestProducts(groups, HottestPeriod.TODAY, limit = 5, nowMillis = nowMillis)
+        assertEquals(3, todayTop.size)
+        assertEquals("Egg Medium", todayTop[0].productName)
+        assertEquals(1.0f, todayTop[0].ratioToTop)
+        // Tie at 5 pcs broken by higher revenue: Coke Mismo (11000) before Pancit Canton (7500)
+        assertEquals("Coke Mismo", todayTop[1].productName)
+        assertEquals("Pancit Canton", todayTop[2].productName)
+
+        val monthTop = buildTopHottestProducts(groups, HottestPeriod.MONTH, limit = 5, nowMillis = nowMillis)
+        assertEquals(5, monthTop.size)
+        assertEquals("Pancit Canton", monthTop[0].productName)
+        assertEquals(25, monthTop[0].totalQty)
+        assertEquals("Kopiko Blanca", monthTop[1].productName)
+        assertEquals("Egg Medium", monthTop[2].productName)
+
+        val allTop = buildTopHottestProducts(groups, HottestPeriod.ALL, limit = 5, nowMillis = nowMillis)
+        assertEquals(5, allTop.size)
+        assertEquals("Candy", allTop[0].productName)
+        assertEquals(42, allTop[0].totalQty)
+    }
 }
+

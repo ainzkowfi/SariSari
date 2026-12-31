@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,6 +63,7 @@ import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.ui.StockFilter
+import com.example.sarisari.ui.components.AlphabetIndexRail
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.MoneyText
@@ -68,6 +71,7 @@ import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
 import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +96,8 @@ fun StockScreen(
 ) {
     val productMap = remember(products) { products.associateBy { it.id } }
     val timeFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     val filteredProducts = remember(products, searchQuery, activeFilter, lowStockThreshold) {
         val base = when (activeFilter) {
@@ -100,7 +106,7 @@ fun StockScreen(
             StockFilter.FAVORITES -> products.filter { it.isFavorite || it.barcode == null }
             StockFilter.NO_BARCODE -> products.filter { it.barcode == null }
         }
-        if (searchQuery.isBlank()) base
+        val searched = if (searchQuery.isBlank()) base
         else {
             val q = searchQuery.trim().lowercase()
             base.filter {
@@ -108,6 +114,22 @@ fun StockScreen(
                     (it.barcode?.contains(q) == true)
             }
         }
+        searched.sortedWith(
+            compareBy<ProductEntity> { stockBucketOrder(it.name) }
+                .thenBy { it.name.trim().lowercase(Locale.getDefault()) }
+        )
+    }
+
+    val indexMap = remember(filteredProducts) {
+        val map = LinkedHashMap<Char, Int>()
+        filteredProducts.forEachIndexed { idx, product ->
+            val bucket = stockAlphaBucket(product.name)
+            if (bucket !in map) map[bucket] = idx
+        }
+        map
+    }
+    val railSymbols = remember(indexMap) {
+        if ('#' in indexMap) ('A'..'Z').toList() + '#' else ('A'..'Z').toList()
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -262,19 +284,29 @@ fun StockScreen(
                         .padding(bottom = bottomNavInset)
                 )
             } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = bottomNavInset + 80.dp),
-                    modifier = Modifier.weight(1f)
+                val showAlphaRail = filteredProducts.size >= 4
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    items(filteredProducts, key = { it.id }) { product ->
-                        StreamlinedStockCard(
-                            product = product,
-                            lowStockThreshold = lowStockThreshold,
-                            onEdit = { onEditProduct(product) },
-                            onToggleFavorite = { onToggleFavorite(product) }
-                        )
-                    }
+                    LazyColumn(
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(
+                            end = if (showAlphaRail) 26.dp else 0.dp,
+                            bottom = bottomNavInset + 80.dp
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(filteredProducts, key = { it.id }) { product ->
+                            StreamlinedStockCard(
+                                product = product,
+                                lowStockThreshold = lowStockThreshold,
+                                onEdit = { onEditProduct(product) },
+                                onToggleFavorite = { onToggleFavorite(product) }
+                            )
+                        }
 
                     if (recentRestocks.isNotEmpty() && (activeFilter == StockFilter.ALL || activeFilter == StockFilter.TO_BUY)) {
                         item {
@@ -318,14 +350,42 @@ fun StockScreen(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
+                    }
+
+                    if (showAlphaRail) {
+                        AlphabetIndexRail(
+                            symbols = railSymbols,
+                            availableSymbols = indexMap.keys,
+                            onSymbolSelected = { symbol ->
+                                val targetIndex = indexMap[symbol]
+                                    ?: railSymbols.dropWhile { it != symbol }
+                                        .firstNotNullOfOrNull { indexMap[it] }
+                                    ?: indexMap.values.lastOrNull()
+                                if (targetIndex != null) {
+                                    scope.launch { listState.scrollToItem(targetIndex) }
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(top = 4.dp, bottom = bottomNavInset + 84.dp)
+                        )
                     }
                 }
             }
         }
     }
 }
+
+private fun stockAlphaBucket(name: String): Char {
+    val first = name.trim().firstOrNull()?.uppercaseChar() ?: return '#'
+    return if (first in 'A'..'Z') first else '#'
+}
+
+private fun stockBucketOrder(name: String): Int =
+    if (stockAlphaBucket(name) == '#') 1 else 0
 
 @Composable
 private fun StreamlinedStockCard(

@@ -324,75 +324,84 @@ fun BarcodeScannerOverlay(
             )
         }
 
-        // Top floating HIG-style glass controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.48f), CircleShape)
-                    .testTag("scanner_close_button")
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close scanner", tint = Color.White)
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IconButton(
-                    onClick = { showManualEntry = true },
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.48f), CircleShape)
-                        .testTag("scanner_manual_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Keyboard,
-                        contentDescription = "Enter barcode manually",
-                        tint = Color.White
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        val next = !torchEnabled
-                        torchEnabled = next
-                        camera?.cameraControl?.enableTorch(next)
-                    },
-                    modifier = Modifier
-                        .background(
-                            if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.48f),
-                            CircleShape
-                        )
-                        .testTag("scanner_torch_button")
-                ) {
-                    Icon(
-                        imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                        contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
-                        tint = if (torchEnabled) Color.Black else Color.White
-                    )
-                }
-            }
-        }
-
-        // Bottom hint pill
-        Surface(
-            color = Color.Black.copy(alpha = 0.62f),
-            shape = RoundedCornerShape(999.dp),
+        // Bottom hint pill and thumb-reachable bottom-right controls (Keyboard + Flash + Close)
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 32.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = if (flashSuccess) "Barcode captured!" else title,
-                color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-            )
+            Surface(
+                color = Color.Black.copy(alpha = 0.62f),
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Text(
+                    text = if (flashSuccess) "Barcode captured!" else title,
+                    color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { showManualEntry = true },
+                        modifier = Modifier
+                            .size(52.dp)
+                            .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                            .testTag("scanner_manual_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Keyboard,
+                            contentDescription = "Enter barcode manually",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val next = !torchEnabled
+                            torchEnabled = next
+                            camera?.cameraControl?.enableTorch(next)
+                        },
+                        modifier = Modifier
+                            .size(52.dp)
+                            .background(
+                                if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.54f),
+                                CircleShape
+                            )
+                            .testTag("scanner_torch_button")
+                    ) {
+                        Icon(
+                            imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                            contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
+                            tint = if (torchEnabled) Color.Black else Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                            .testTag("scanner_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close scanner",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -1,9 +1,6 @@
 package com.example.sarisari.ui.insights
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,20 +13,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
@@ -49,38 +42,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.sarisari.data.local.StoreSettings
 import com.example.sarisari.ui.DailySalesGroup
-import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatCard
 import com.example.sarisari.update.UpdateState
-import com.example.ui.theme.DisplayMoneyStyle
 import com.example.ui.theme.KpiValueStyle
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-private val WEEKDAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
 @Composable
 fun InsightsScreen(
@@ -97,6 +79,21 @@ fun InsightsScreen(
 
     val salesByDayKey = remember(dailySalesGroups) {
         dailySalesGroups.associateBy { it.dayKey }
+    }
+    val todayCal = remember(dailySalesGroups) { Calendar.getInstance() }
+    val todayKey = remember(todayCal) {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(todayCal.time)
+    }
+    val todayGroup = salesByDayKey[todayKey]
+    val sparklinePoints = remember(salesByDayKey, todayCal) {
+        buildLast7DaysSeries(salesByDayKey, todayCal.timeInMillis)
+    }
+    val currentMonthSummary = remember(salesByDayKey, todayCal) {
+        computeMonthHeatmapSummary(
+            year = todayCal.get(Calendar.YEAR),
+            month = todayCal.get(Calendar.MONTH),
+            salesByDayKey = salesByDayKey
+        )
     }
 
     Column(
@@ -129,21 +126,16 @@ fun InsightsScreen(
             }
         }
 
-        // 3 clear sales summary cards (no tiny subtitle text, subtle watermark icons)
-        StatCard(
-            label = "Daily Sales",
-            cents = dailySalesCents,
-            accentColor = MaterialTheme.colorScheme.primary,
-            icon = Icons.Rounded.Today,
-            iconTint = MaterialTheme.colorScheme.primary,
-            valueStyle = DisplayMoneyStyle,
-            labelStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-            labelColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("insights_daily_sales_card")
+        // Hero Daily Sales card with 7-day sparkline
+        DailySalesHeroCard(
+            dailySalesCents = dailySalesCents,
+            todayGroup = todayGroup,
+            sparklinePoints = sparklinePoints,
+            onClick = todayGroup?.let { group -> { onOpenDailyTicket(group) } },
+            modifier = Modifier.fillMaxWidth()
         )
 
+        // Monthly & Yearly summary cards
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -151,6 +143,11 @@ fun InsightsScreen(
             StatCard(
                 label = "Monthly Sales",
                 cents = monthlySalesCents,
+                subtitle = if (currentMonthSummary.activeDays == 1) {
+                    "1 active day"
+                } else {
+                    "${currentMonthSummary.activeDays} active days"
+                },
                 accentColor = MaterialTheme.colorScheme.onSurface,
                 icon = Icons.Rounded.CalendarMonth,
                 iconTint = MaterialTheme.colorScheme.primary,
@@ -162,6 +159,7 @@ fun InsightsScreen(
             StatCard(
                 label = "Yearly Sales",
                 cents = yearlySalesCents,
+                subtitle = "Year-to-date",
                 accentColor = StoreTheme.semantics.profit,
                 icon = Icons.Rounded.TrendingUp,
                 iconTint = StoreTheme.semantics.profit,
@@ -172,339 +170,22 @@ fun InsightsScreen(
             )
         }
 
-        // Interactive Monthly Sales Calendar
+        // Interactive Monthly Sales Heatmap Calendar
         MonthlySalesCalendarCard(
             salesByDayKey = salesByDayKey,
             onOpenDailyTicket = onOpenDailyTicket,
             onNoSalesDateTapped = onNoSalesDateTapped,
             modifier = Modifier.fillMaxWidth()
         )
-    }
-}
 
-private data class CalendarDayCell(
-    val dayOfMonth: Int,
-    val dayKey: String,
-    val shortLabel: String,
-    val isToday: Boolean
-)
-
-@Composable
-private fun MonthlySalesCalendarCard(
-    salesByDayKey: Map<String, DailySalesGroup>,
-    onOpenDailyTicket: (DailySalesGroup) -> Unit,
-    onNoSalesDateTapped: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val todayCal = remember { Calendar.getInstance() }
-    val todayYear = todayCal.get(Calendar.YEAR)
-    val todayMonth = todayCal.get(Calendar.MONTH)
-    val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
-
-    var displayYear by remember { mutableIntStateOf(todayYear) }
-    var displayMonth by remember { mutableIntStateOf(todayMonth) }
-
-    val isCurrentMonth = displayYear == todayYear && displayMonth == todayMonth
-
-    val monthTitle = remember(displayYear, displayMonth) {
-        val cal = Calendar.getInstance().apply {
-            clear()
-            set(Calendar.YEAR, displayYear)
-            set(Calendar.MONTH, displayMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
-    }
-
-    val weeks = remember(displayYear, displayMonth, todayYear, todayMonth, todayDay) {
-        val cal = Calendar.getInstance().apply {
-            clear()
-            set(Calendar.YEAR, displayYear)
-            set(Calendar.MONTH, displayMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val shortFmt = SimpleDateFormat("MMM d", Locale.getDefault())
-        val leadingBlanks = cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
-        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-
-        val cells = mutableListOf<CalendarDayCell?>()
-        repeat(leadingBlanks) { cells.add(null) }
-        for (day in 1..daysInMonth) {
-            cal.set(Calendar.DAY_OF_MONTH, day)
-            val date = cal.time
-            cells.add(
-                CalendarDayCell(
-                    dayOfMonth = day,
-                    dayKey = keyFmt.format(date),
-                    shortLabel = shortFmt.format(date),
-                    isToday = displayYear == todayYear && displayMonth == todayMonth && day == todayDay
-                )
-            )
-        }
-        while (cells.size % 7 != 0) {
-            cells.add(null)
-        }
-        cells.chunked(7)
-    }
-
-    HigCard(modifier = modifier.testTag("insights_calendar_card")) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Month navigation header with generous 48dp arrows
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(
-                    onClick = {
-                        if (displayMonth == Calendar.JANUARY) {
-                            displayMonth = Calendar.DECEMBER
-                            displayYear -= 1
-                        } else {
-                            displayMonth -= 1
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("calendar_prev_month")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = "Previous month",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = monthTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("calendar_month_title")
-                    )
-                    if (!isCurrentMonth) {
-                        TextButton(
-                            onClick = {
-                                displayYear = todayYear
-                                displayMonth = todayMonth
-                            },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("calendar_jump_today")
-                        ) {
-                            Text(
-                                text = "Today",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = {
-                        if (displayMonth == Calendar.DECEMBER) {
-                            displayMonth = Calendar.JANUARY
-                            displayYear += 1
-                        } else {
-                            displayMonth += 1
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("calendar_next_month")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "Next month",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-
-            // Weekday header row
-            Row(modifier = Modifier.fillMaxWidth()) {
-                WEEKDAY_LABELS.forEach { day ->
-                    Text(
-                        text = day,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Calendar day rows — clean date numbers only, >= 48dp touch targets
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                weeks.forEach { week ->
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        week.forEach { cell ->
-                            if (cell == null) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                )
-                            } else {
-                                val salesGroup = salesByDayKey[cell.dayKey]
-                                val hasSales = salesGroup != null
-                                val accessibilityLabel = when {
-                                    cell.isToday && hasSales -> "${cell.shortLabel}, today, has sales. Tap to view ticket."
-                                    cell.isToday -> "${cell.shortLabel}, today, no sales."
-                                    hasSales -> "${cell.shortLabel}, has sales. Tap to view ticket."
-                                    else -> "${cell.shortLabel}, no sales."
-                                }
-
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .semantics { contentDescription = accessibilityLabel }
-                                        .clickable {
-                                            if (salesGroup != null) {
-                                                onOpenDailyTicket(salesGroup)
-                                            } else {
-                                                onNoSalesDateTapped(cell.shortLabel)
-                                            }
-                                        }
-                                        .testTag("calendar_day_${cell.dayKey}")
-                                ) {
-                                    val circleColor = when {
-                                        cell.isToday -> MaterialTheme.colorScheme.primary
-                                        hasSales -> StoreTheme.semantics.brandContainer
-                                        else -> Color.Transparent
-                                    }
-                                    val textColor = when {
-                                        cell.isToday -> MaterialTheme.colorScheme.onPrimary
-                                        hasSales -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                    val fontWeight = when {
-                                        cell.isToday -> FontWeight.Bold
-                                        hasSales -> FontWeight.SemiBold
-                                        else -> FontWeight.Normal
-                                    }
-                                    val dotColor = if (cell.isToday) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    }
-
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(circleColor)
-                                    ) {
-                                        Text(
-                                            text = cell.dayOfMonth.toString(),
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontWeight = fontWeight,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = textColor,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        if (hasSales) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(bottom = 5.dp)
-                                                    .size(4.dp)
-                                                    .clip(CircleShape)
-                                                    .background(dotColor)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = StoreTheme.semantics.divider,
-                modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp)
-            )
-
-            // Calm, scannable legend
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CalendarLegendItem(
-                    fillColor = MaterialTheme.colorScheme.primary,
-                    label = "Today"
-                )
-                CalendarLegendItem(
-                    fillColor = StoreTheme.semantics.brandContainer,
-                    dotColor = MaterialTheme.colorScheme.primary,
-                    label = "Has sales (tap to view)"
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarLegendItem(
-    fillColor: Color,
-    label: String,
-    dotColor: Color? = null
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(fillColor)
-        ) {
-            if (dotColor != null) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-            }
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        // Top 5 Hottest Products ranked by quantity sold
+        TopHottestProductsCard(
+            dailySalesGroups = dailySalesGroups,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
