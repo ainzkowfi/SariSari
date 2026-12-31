@@ -61,6 +61,9 @@ interface ProductDao {
     @Query("UPDATE products SET isFavorite = :isFavorite WHERE id = :productId")
     suspend fun setFavorite(productId: Long, isFavorite: Boolean)
 
+    @Query("UPDATE products SET isFavorite = 1 WHERE barcode IS NULL")
+    suspend fun enableFavoriteForNoSkuProducts()
+
     @Query("SELECT COUNT(*) FROM sale_items WHERE productId = :productId")
     suspend fun countSaleItems(productId: Long): Int
 

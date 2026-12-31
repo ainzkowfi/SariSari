@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -408,7 +411,12 @@ fun SariSariApp(viewModel: StoreViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         val useNavRail = maxWidth >= 600.dp
-        val floatingBarInset = if (useNavRail) 24.dp else 112.dp
+        val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val floatingBarInset = if (isImeVisible) 16.dp else if (useNavRail) 24.dp else 112.dp
+
+        LaunchedEffect(isImeVisible) {
+            if (isImeVisible) stockFabExpanded = false
+        }
 
         val navigateToTab: (StoreTab) -> Unit = { tab ->
             stockFabExpanded = false
@@ -453,8 +461,13 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (useNavRail) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                        else Modifier.statusBarsPadding()
+                        if (useNavRail) {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                        } else {
+                            Modifier
+                                .statusBarsPadding()
+                                .imePadding()
+                        }
                     )
             ) {
                 if (useNavRail) {
@@ -525,7 +538,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             onOpenCurrentSale = { showCurrentSale = true },
                             onSetFavorite = viewModel::setFavorite,
                             onOpenAddProduct = { showAddProductSheet = true },
-                            onLoadStarterCatalog = viewModel::loadStarterCatalog,
                             onOpenSettings = { showSettingsSheet = true },
                             lowStockThreshold = settings.lowStockThreshold,
                             bottomNavInset = floatingBarInset
@@ -543,7 +555,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             onFilterChange = viewModel::setStockFilter,
                             onEditProduct = { editingProduct = it },
                             onToggleFavorite = viewModel::toggleFavorite,
-                            onLoadStarterCatalog = viewModel::loadStarterCatalog,
                             onOpenSettings = { showSettingsSheet = true },
                             lowStockThreshold = settings.lowStockThreshold,
                             bottomNavInset = floatingBarInset
@@ -578,17 +589,21 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 }
             }
 
-            // Snackbar floats cleanly above the floating pill
+            // Snackbar floats cleanly above the floating pill or keyboard
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = if (useNavRail) 16.dp else 100.dp, start = 16.dp, end = 16.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .padding(
+                        bottom = if (isImeVisible || useNavRail) 16.dp else 100.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    )
             )
 
             // Floating labeled segmented bottom navbar with vertical scrim fade
-            if (!useNavRail) {
+            if (!useNavRail && !isImeVisible) {
                 FloatingBlobNavBar(
                     items = navItems,
                     selectedIndex = currentTabIndex,
@@ -598,7 +613,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             }
 
             // Single primary Barcode Scanner FAB on Sell
-            if (showSellScanFab) {
+            if (showSellScanFab && !isImeVisible) {
                 FloatingActionButton(
                     onClick = {
                         scannerMode = ScannerMode.SELL
@@ -628,7 +643,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             }
 
             // Two-option FAB on Stock: 1) Scan Barcode, 2) Add Manually
-            if (showStockSpeedDialFab) {
+            if (showStockSpeedDialFab && !isImeVisible) {
                 SpeedDialOverlay(
                     expanded = stockFabExpanded,
                     actions = listOf(
@@ -812,6 +827,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
             onExportJson = { jsonExportLauncher.launch("sarisari_backup_$dateStamp.json") },
             onRestoreJson = { jsonRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
             onExportCsv = { csvExportLauncher.launch("sarisari_report_$dateStamp.csv") },
+            onLoadStarterCatalog = viewModel::loadStarterCatalog,
             onReplayOnboarding = viewModel::replayOnboarding,
             onClearAllData = viewModel::clearAllData,
             onDismiss = { showSettingsSheet = false }

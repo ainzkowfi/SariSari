@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.storeDataStore: DataStore<Preferences> by preferencesDataStore(name = "sarisari_prefs")
@@ -44,6 +45,7 @@ class StorePreferences(private val context: Context) {
         val LAST_BACKUP_MILLIS = longPreferencesKey("last_backup_millis")
         val LOW_STOCK_THRESHOLD = intPreferencesKey("low_stock_threshold")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val NO_SKU_AUTO_FAVORITE_MIGRATED = booleanPreferencesKey("no_sku_auto_favorite_migrated")
     }
 
     val settingsFlow: Flow<StoreSettings> = context.storeDataStore.data.map { prefs ->
@@ -107,5 +109,12 @@ class StorePreferences(private val context: Context) {
             prefs[Keys.VIBRATION_ENABLED] = vibrationEnabled
             prefs[Keys.ONBOARDING_COMPLETED] = true
         }
+    }
+
+    suspend fun isNoSkuAutoFavoriteMigrated(): Boolean =
+        context.storeDataStore.data.first()[Keys.NO_SKU_AUTO_FAVORITE_MIGRATED] ?: false
+
+    suspend fun markNoSkuAutoFavoriteMigrated() {
+        context.storeDataStore.edit { it[Keys.NO_SKU_AUTO_FAVORITE_MIGRATED] = true }
     }
 }

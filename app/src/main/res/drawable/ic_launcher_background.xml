@@ -14,12 +14,16 @@
                 android:startY="0"
                 android:type="linear">
                 <item
-                    android:color="#0D9482"
+                    android:color="#337D75"
                     android:offset="0.0" />
                 <item
-                    android:color="#075E52"
+                    android:color="#1F544E"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Subtle halo ring framing the mascot inside the safe zone -->
+    <path
+        android:fillColor="#14FFFFFF"
+        android:pathData="M 22,54 a 32,32 0 1,0 64,0 a 32,32 0 1,0 -64,0" />
 </vector>

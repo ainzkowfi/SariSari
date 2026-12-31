@@ -22,6 +22,7 @@ import com.example.sarisari.ui.insights.HottestPeriod
 import com.example.sarisari.ui.insights.buildLast7DaysSeries
 import com.example.sarisari.ui.insights.buildTopHottestProducts
 import com.example.sarisari.ui.insights.computeMonthHeatmapSummary
+import com.example.sarisari.ui.sell.filterQuickTapProducts
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -625,5 +626,39 @@ class StoreBusinessLogicTest {
                 hasCustomizedSettings = true
             )
         )
+    }
+
+    @Test
+    fun filterQuickTapProducts_allowsNoSkuItemsToBeToggledOff() {
+        val iceAutoOn = ProductEntity(
+            id = 1L,
+            name = "Ice (Tub)",
+            barcode = null,
+            costPriceCents = 150L,
+            sellingPriceCents = 500L,
+            stockQty = 10,
+            isFavorite = true
+        )
+        val eggToggledOff = ProductEntity(
+            id = 2L,
+            name = "Egg (Medium)",
+            barcode = null,
+            costPriceCents = 750L,
+            sellingPriceCents = 900L,
+            stockQty = 12,
+            isFavorite = false
+        )
+        val cokePinned = ProductEntity(
+            id = 3L,
+            name = "Coca-Cola Mismo",
+            barcode = "4801981116003",
+            costPriceCents = 1200L,
+            sellingPriceCents = 1600L,
+            stockQty = 8,
+            isFavorite = true
+        )
+
+        val quickTap = filterQuickTapProducts(listOf(iceAutoOn, eggToggledOff, cokePinned))
+        assertEquals(listOf("Coca-Cola Mismo", "Ice (Tub)"), quickTap.map { it.name })
     }
 }

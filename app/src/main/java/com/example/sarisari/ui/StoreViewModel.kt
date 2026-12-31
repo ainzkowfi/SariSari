@@ -301,6 +301,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            if (!preferences.isNoSkuAutoFavoriteMigrated()) {
+                repository.enableFavoriteForNoSkuProducts()
+                preferences.markNoSkuAutoFavoriteMigrated()
+            }
             val flag = preferences.onboardingCompletedFlow.first()
             val show = if (flag != null) {
                 !flag
@@ -883,7 +887,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun loadStarterCatalog() {
         viewModelScope.launch {
             repository.loadStarterCatalog()
-            _toastMessage.tryEmit("Added 10 starter items (no-SKU items pinned to Quick-Tap Grid)")
+            _toastMessage.tryEmit("Added 10 starter items (no-SKU items added to Quick-Tap Grid)")
         }
     }
 

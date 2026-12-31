@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,7 +75,8 @@ fun DebtorPickerDialog(
             shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .testTag("debtor_picker_modal")
         ) {
             Column(
@@ -176,7 +178,8 @@ fun DebtorPickerDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(260.dp)
+                            .weight(1f, fill = false)
+                            .heightIn(max = 260.dp)
                     ) {
                         items(filtered, key = { it.debtor.id }) { ledger ->
                             Surface(

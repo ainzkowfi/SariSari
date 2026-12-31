@@ -79,6 +79,9 @@ class StoreRepository(private val db: StoreDatabase) {
     suspend fun setFavorite(productId: Long, isFavorite: Boolean) =
         productDao.setFavorite(productId, isFavorite)
 
+    suspend fun enableFavoriteForNoSkuProducts() =
+        productDao.enableFavoriteForNoSkuProducts()
+
     suspend fun deleteProduct(product: ProductEntity): DeleteProductResult {
         val refs = productDao.countSaleItems(product.id) +
             productDao.countRestockLogs(product.id)

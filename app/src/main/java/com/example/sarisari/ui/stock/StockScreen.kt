@@ -88,7 +88,6 @@ fun StockScreen(
     onFilterChange: (StockFilter) -> Unit,
     onEditProduct: (ProductEntity) -> Unit,
     onToggleFavorite: (ProductEntity) -> Unit,
-    onLoadStarterCatalog: () -> Unit,
     onOpenSettings: () -> Unit,
     lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
@@ -103,7 +102,7 @@ fun StockScreen(
         val base = when (activeFilter) {
             StockFilter.ALL -> products
             StockFilter.TO_BUY -> products.filter { it.stockQty <= lowStockThreshold }
-            StockFilter.FAVORITES -> products.filter { it.isFavorite || it.barcode == null }
+            StockFilter.FAVORITES -> products.filter { it.isFavorite }
             StockFilter.NO_BARCODE -> products.filter { it.barcode == null }
         }
         val searched = if (searchQuery.isBlank()) base
@@ -261,9 +260,7 @@ fun StockScreen(
                 EmptyState(
                     icon = Icons.Rounded.Inventory2,
                     title = "No products yet",
-                    subtitle = "Tap the + button below to scan a barcode or add an item manually.",
-                    actionLabel = "Load Starter Items",
-                    onAction = onLoadStarterCatalog,
+                    subtitle = "Tap the + button below to scan a barcode or add an item manually. You can also load starter items in Settings.",
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 16.dp)
@@ -540,12 +537,14 @@ private fun StreamlinedStockCard(
 
                 IconButton(
                     onClick = onToggleFavorite,
-                    modifier = Modifier.padding(end = 4.dp)
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .testTag("stock_favorite_${product.id}")
                 ) {
                     Icon(
-                        imageVector = if (product.isFavorite || product.barcode == null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        imageVector = if (product.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         contentDescription = if (product.isFavorite) "Remove from Quick-Tap Grid" else "Pin to Quick-Tap Grid",
-                        tint = if (product.isFavorite || product.barcode == null) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (product.isFavorite) StoreTheme.semantics.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
                 }

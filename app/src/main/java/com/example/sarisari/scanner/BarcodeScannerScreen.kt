@@ -25,17 +25,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -70,6 +77,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -131,8 +139,12 @@ fun BarcodeScannerOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.navigationBars)
+                            .union(WindowInsets.ime)
+                    )
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -269,6 +281,7 @@ fun BarcodeScannerOverlay(
             .background(Color.Black)
     ) {
         val totalHeight = maxHeight
+        val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -376,12 +389,19 @@ fun BarcodeScannerOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(totalHeight * 0.36f)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 20.dp),
+                .then(
+                    if (isImeVisible) Modifier.wrapContentHeight()
+                    else Modifier.height(totalHeight * 0.36f)
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 12.dp,
+                    bottom = if (isImeVisible) 12.dp else 20.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = if (isImeVisible) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -430,78 +450,80 @@ fun BarcodeScannerOverlay(
                 }
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (scannedProduct == null) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.62f),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = if (flashSuccess) "Barcode captured!" else title,
-                            color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                        )
+            if (!isImeVisible) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (scannedProduct == null) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.62f),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (flashSuccess) "Barcode captured!" else title,
+                                color = if (flashSuccess) Color(0xFF32D74B) else Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                            )
+                        }
                     }
-                }
 
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { showManualEntry = true },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(Color.Black.copy(alpha = 0.54f), CircleShape)
-                                .testTag("scanner_manual_button")
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Keyboard,
-                                contentDescription = "Enter barcode manually",
-                                tint = Color.White
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                val next = !torchEnabled
-                                torchEnabled = next
-                                camera?.cameraControl?.enableTorch(next)
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(
-                                    if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.54f),
-                                    CircleShape
+                            IconButton(
+                                onClick = { showManualEntry = true },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                                    .testTag("scanner_manual_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Keyboard,
+                                    contentDescription = "Enter barcode manually",
+                                    tint = Color.White
                                 )
-                                .testTag("scanner_torch_button")
-                        ) {
-                            Icon(
-                                imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                                contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
-                                tint = if (torchEnabled) Color.Black else Color.White
-                            )
-                        }
+                            }
 
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(Color.Black.copy(alpha = 0.54f), CircleShape)
-                                .testTag("scanner_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close scanner",
-                                tint = Color.White
-                            )
+                            IconButton(
+                                onClick = {
+                                    val next = !torchEnabled
+                                    torchEnabled = next
+                                    camera?.cameraControl?.enableTorch(next)
+                                },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(
+                                        if (torchEnabled) Color.White else Color.Black.copy(alpha = 0.54f),
+                                        CircleShape
+                                    )
+                                    .testTag("scanner_torch_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (torchEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                                    contentDescription = if (torchEnabled) "Turn off flash" else "Turn on flash",
+                                    tint = if (torchEnabled) Color.Black else Color.White
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(Color.Black.copy(alpha = 0.54f), CircleShape)
+                                    .testTag("scanner_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close scanner",
+                                    tint = Color.White
+                                )
+                            }
                         }
                     }
                 }

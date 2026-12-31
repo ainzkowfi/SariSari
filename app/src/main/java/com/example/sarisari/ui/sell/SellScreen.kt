@@ -13,15 +13,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -93,7 +97,6 @@ fun SellScreen(
     onOpenCurrentSale: () -> Unit,
     onSetFavorite: (Long, Boolean) -> Unit,
     onOpenAddProduct: () -> Unit,
-    onLoadStarterCatalog: () -> Unit,
     onOpenSettings: () -> Unit,
     lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
@@ -107,9 +110,9 @@ fun SellScreen(
     val cartTotalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
     val cartItemCount = remember(cartLines) { cartLines.sumOf { it.qty } }
 
-    // Prefill Quick-Tap Grid with all products that have NO SKU/barcode, plus any user-pinned items
+    // Quick-Tap Grid displays items toggled on (No-SKU items default to ON when created, toggleable OFF anytime)
     val quickTapProducts = remember(products) {
-        products.filter { it.barcode == null || it.isFavorite }.sortedBy { it.name }
+        filterQuickTapProducts(products)
     }
 
     val displayedProducts = remember(products, quickTapProducts, searchQuery) {
@@ -222,29 +225,14 @@ fun SellScreen(
             Spacer(Modifier.height(6.dp))
 
             if (searchQuery.isBlank() && quickTapProducts.isEmpty()) {
-                if (products.isEmpty()) {
-                    EmptyState(
-                        icon = Icons.Rounded.GridView,
-                        title = "Quick-tap grid is empty",
-                        subtitle = "Add items without a barcode (like ice or eggs) or load starter items — they automatically show here.",
-                        actionLabel = "Add First Product",
-                        onAction = onOpenAddProduct,
-                        secondaryActionLabel = "Load Starter Items",
-                        onSecondaryAction = onLoadStarterCatalog,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = bottomNavInset)
-                    )
-                } else {
-                    EmptyState(
-                        icon = Icons.Rounded.GridView,
-                        title = "No pinned items yet",
-                        subtitle = "Items without a SKU show here automatically. Tap Edit Grid above to pin products for 1-tap checkout.",
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = bottomNavInset)
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Rounded.GridView,
+                    title = if (products.isEmpty()) "Quick-tap grid is empty" else "No pinned items yet",
+                    subtitle = "Click Edit Grid on the top right to add products. No SKU products will be added automatically.",
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = bottomNavInset)
+                )
             } else if (displayedProducts.isEmpty()) {
                 EmptyState(
                     icon = Icons.Rounded.Search,
@@ -340,10 +328,6 @@ fun SellScreen(
         ManageQuickTapSheet(
             products = products,
             onToggleFavorite = onSetFavorite,
-            onAddNewProduct = {
-                showQuickTapSheet = false
-                onOpenAddProduct()
-            },
             onDismiss = { showQuickTapSheet = false }
         )
     }
@@ -570,7 +554,6 @@ private fun QuickTapProductCard(
 private fun ManageQuickTapSheet(
     products: List<ProductEntity>,
     onToggleFavorite: (Long, Boolean) -> Unit,
-    onAddNewProduct: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -583,6 +566,7 @@ private fun ManageQuickTapSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        contentWindowInsets = { WindowInsets(0) },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
@@ -590,12 +574,11 @@ private fun ManageQuickTapSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
             Text(text = "Quick-Tap Grid", style = MaterialTheme.typography.titleLarge)
             Text(
-                text = "Items without a SKU appear automatically. Pin any barcode item below to add it too.",
+                text = "No-SKU items are added automatically. Toggle any product on or off for 1-tap checkout.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -605,9 +588,8 @@ private fun ManageQuickTapSheet(
                 EmptyState(
                     icon = Icons.Rounded.GridView,
                     title = "No products in Stock yet",
-                    subtitle = "Add your products first, then come back to pin your favorites.",
-                    actionLabel = "Add Product",
-                    onAction = onAddNewProduct
+                    subtitle = "Add products in the Stock tab first, then come back to manage your Quick-Tap Grid.",
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             } else {
                 OutlinedTextField(
@@ -623,7 +605,8 @@ private fun ManageQuickTapSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .weight(1f, fill = false)
+                        .heightIn(min = 120.dp, max = 320.dp)
                 ) {
                     items(filtered, key = { it.id }) { prod ->
                         val isNoSku = prod.barcode == null
@@ -642,15 +625,15 @@ private fun ManageQuickTapSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${prod.sellingPriceCents.toPesoString()} · ${prod.stockQty} left${if (isNoSku) " · No SKU (auto)" else ""}",
+                                    text = "${prod.sellingPriceCents.toPesoString()} · ${prod.stockQty} left${if (isNoSku) " · No SKU" else ""}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
-                                checked = prod.isFavorite || isNoSku,
-                                enabled = !isNoSku,
-                                onCheckedChange = { onToggleFavorite(prod.id, it) }
+                                checked = prod.isFavorite,
+                                onCheckedChange = { onToggleFavorite(prod.id, it) },
+                                modifier = Modifier.testTag("quick_tap_switch_${prod.id}")
                             )
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
@@ -671,3 +654,6 @@ private fun ManageQuickTapSheet(
         }
     }
 }
+
+internal fun filterQuickTapProducts(products: List<ProductEntity>): List<ProductEntity> =
+    products.filter { it.isFavorite }.sortedBy { it.name }
