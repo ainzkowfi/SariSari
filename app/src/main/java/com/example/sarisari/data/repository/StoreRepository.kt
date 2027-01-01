@@ -5,6 +5,7 @@ import com.example.sarisari.data.backup.JsonBackupManager
 import com.example.sarisari.data.backup.RestoreSummary
 import com.example.sarisari.data.local.PaymentType
 import com.example.sarisari.data.local.StoreDatabase
+import com.example.sarisari.data.local.dao.StockingCommitSummary
 import com.example.sarisari.data.local.dto.DailyChartPoint
 import com.example.sarisari.data.local.dto.SalesSummary
 import com.example.sarisari.data.local.entity.DebtorEntity
@@ -12,6 +13,8 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
+import com.example.sarisari.data.local.entity.StockingListEntity
+import com.example.sarisari.data.local.entity.StockingListItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -33,6 +36,7 @@ class StoreRepository(private val db: StoreDatabase) {
     private val debtorDao = db.debtorDao()
     private val saleDao = db.saleDao()
     private val restockDao = db.restockDao()
+    private val stockingListDao = db.stockingListDao()
     private val backupManager = JsonBackupManager(db)
 
     val allProducts: Flow<List<ProductEntity>> = productDao.observeAll()
@@ -45,6 +49,8 @@ class StoreRepository(private val db: StoreDatabase) {
     val allSales: Flow<List<SaleEntity>> = saleDao.observeAllSales()
     val allSaleItems: Flow<List<SaleItemEntity>> = saleDao.observeAllSaleItems()
     val recentRestocks: Flow<List<RestockLogEntity>> = restockDao.observeRecentLogs(50)
+    val stockingLists: Flow<List<StockingListEntity>> = stockingListDao.observeAllLists()
+    val stockingListItems: Flow<List<StockingListItemEntity>> = stockingListDao.observeAll()
 
     fun observeSummary(startMillis: Long, endMillis: Long): Flow<SalesSummary> =
         saleDao.observeSummary(startMillis, endMillis)
@@ -225,8 +231,224 @@ class StoreRepository(private val db: StoreDatabase) {
         )
     }
 
+    suspend fun createStockingList(): Long {
+        val now = System.currentTimeMillis()
+        return stockingListDao.insertList(
+            StockingListEntity(
+                createdAt = now,
+                updatedAt = now,
+                completedAt = null,
+                isCompleted = false
+            )
+        )
+    }
+
+    suspend fun deleteStockingList(listId: Long) {
+        stockingListDao.deleteListById(listId)
+    }
+
+    suspend fun cloneStockingList(sourceListId: Long): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            cloneListForEdit(sourceListId, now).first
+        }
+    }
+
+    /**
+     * Copies all Store items from [sourceListId] into a brand-new active list
+     * with isChecked reset to false, returning (newListId, oldItemId -> clonedItem).
+     */
+    private suspend fun cloneListForEdit(
+        sourceListId: Long,
+        now: Long
+    ): Pair<Long, Map<Long, StockingListItemEntity>> {
+        val newListId = stockingListDao.insertList(
+            StockingListEntity(
+                createdAt = now,
+                updatedAt = now,
+                completedAt = null,
+                isCompleted = false
+            )
+        )
+        val sourceItems = stockingListDao.getItemsForList(sourceListId)
+        val mapping = mutableMapOf<Long, StockingListItemEntity>()
+        sourceItems.forEach { old ->
+            val cloneDraft = StockingListItemEntity(
+                listId = newListId,
+                productId = old.productId,
+                name = old.name,
+                plannedQty = old.plannedQty,
+                unitCostCents = old.unitCostCents,
+                isPersonal = false,
+                isChecked = false,
+                createdAt = now
+            )
+            val newId = stockingListDao.insert(cloneDraft)
+            mapping[old.id] = cloneDraft.copy(id = newId)
+        }
+        return newListId to mapping
+    }
+
+    suspend fun addProductToStockingList(
+        listId: Long,
+        product: ProductEntity,
+        qtyToAdd: Int = 1
+    ): Pair<Long, Boolean> {
+        val safeQty = qtyToAdd.coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val currentList = stockingListDao.getListById(listId)
+            val targetListId = when {
+                currentList == null -> stockingListDao.insertList(
+                    StockingListEntity(createdAt = now, updatedAt = now, isCompleted = false)
+                )
+                currentList.isCompleted -> cloneListForEdit(currentList.id, now).first
+                else -> currentList.id
+            }
+
+            val existing = stockingListDao.findUncheckedByProductInList(targetListId, product.id)
+            val incremented = if (existing != null) {
+                stockingListDao.update(
+                    existing.copy(
+                        plannedQty = existing.plannedQty + safeQty,
+                        name = product.name
+                    )
+                )
+                true
+            } else {
+                stockingListDao.insert(
+                    StockingListItemEntity(
+                        listId = targetListId,
+                        productId = product.id,
+                        name = product.name,
+                        plannedQty = safeQty,
+                        unitCostCents = product.costPriceCents.coerceAtLeast(0L),
+                        isPersonal = false,
+                        isChecked = false,
+                        createdAt = now
+                    )
+                )
+                false
+            }
+            stockingListDao.touchListUpdatedAt(targetListId, now)
+            targetListId to incremented
+        }
+    }
+
+    suspend fun addCustomStockingItem(
+        listId: Long,
+        name: String,
+        plannedQty: Int = 1,
+        unitCostCents: Long = 0L
+    ): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val currentList = stockingListDao.getListById(listId)
+            val targetListId = when {
+                currentList == null -> stockingListDao.insertList(
+                    StockingListEntity(createdAt = now, updatedAt = now, isCompleted = false)
+                )
+                currentList.isCompleted -> cloneListForEdit(currentList.id, now).first
+                else -> currentList.id
+            }
+            stockingListDao.insert(
+                StockingListItemEntity(
+                    listId = targetListId,
+                    productId = null,
+                    name = name.trim(),
+                    plannedQty = plannedQty.coerceAtLeast(1),
+                    unitCostCents = unitCostCents.coerceAtLeast(0L),
+                    isPersonal = false,
+                    isChecked = false,
+                    createdAt = now
+                )
+            )
+            stockingListDao.touchListUpdatedAt(targetListId, now)
+            targetListId
+        }
+    }
+
+    suspend fun toggleStockingItemChecked(item: StockingListItemEntity): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val list = stockingListDao.getListById(item.listId)
+            if (list != null && list.isCompleted) {
+                val (newListId, mapping) = cloneListForEdit(list.id, now)
+                mapping[item.id]?.let { cloned ->
+                    stockingListDao.update(cloned.copy(isChecked = true))
+                }
+                newListId
+            } else {
+                stockingListDao.update(item.copy(isChecked = !item.isChecked))
+                stockingListDao.touchListUpdatedAt(item.listId, now)
+                item.listId
+            }
+        }
+    }
+
+    suspend fun updateStockingItemQty(item: StockingListItemEntity, newQty: Int): Long {
+        val safeQty = newQty.coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val list = stockingListDao.getListById(item.listId)
+            if (list != null && list.isCompleted) {
+                val (newListId, mapping) = cloneListForEdit(list.id, now)
+                mapping[item.id]?.let { cloned ->
+                    stockingListDao.update(cloned.copy(plannedQty = safeQty))
+                }
+                newListId
+            } else {
+                stockingListDao.update(item.copy(plannedQty = safeQty))
+                stockingListDao.touchListUpdatedAt(item.listId, now)
+                item.listId
+            }
+        }
+    }
+
+    suspend fun updateStockingItemUnitCost(item: StockingListItemEntity, unitCostCents: Long): Long {
+        val safeCents = unitCostCents.coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val list = stockingListDao.getListById(item.listId)
+            if (list != null && list.isCompleted) {
+                val (newListId, mapping) = cloneListForEdit(list.id, now)
+                mapping[item.id]?.let { cloned ->
+                    stockingListDao.update(cloned.copy(unitCostCents = safeCents))
+                }
+                newListId
+            } else {
+                stockingListDao.update(item.copy(unitCostCents = safeCents))
+                stockingListDao.touchListUpdatedAt(item.listId, now)
+                item.listId
+            }
+        }
+    }
+
+    suspend fun deleteStockingItem(item: StockingListItemEntity): Long {
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val list = stockingListDao.getListById(item.listId)
+            if (list != null && list.isCompleted) {
+                val (newListId, mapping) = cloneListForEdit(list.id, now)
+                mapping[item.id]?.let { cloned ->
+                    stockingListDao.deleteById(cloned.id)
+                }
+                newListId
+            } else {
+                stockingListDao.deleteById(item.id)
+                stockingListDao.touchListUpdatedAt(item.listId, now)
+                item.listId
+            }
+        }
+    }
+
+    suspend fun commitCheckedStockingItems(listId: Long): StockingCommitSummary =
+        stockingListDao.commitCheckedStockingItems(listId = listId)
+
     suspend fun clearAllData() {
         db.withTransaction {
+            stockingListDao.deleteAll()
+            stockingListDao.deleteAllLists()
             saleDao.deleteAllSaleItems()
             restockDao.deleteAll()
             saleDao.deleteAllSales()
@@ -237,114 +459,12 @@ class StoreRepository(private val db: StoreDatabase) {
     }
 
     /**
-     * Items without a SKU/barcode default to isFavorite = true so they
-     * automatically prefill the Quick-Tap Grid for fast 1-tap checkout.
+     * Populates the store with realistic starter products (including placeholders),
+     * sales history, debtors/utang entries, payments, and restock logs so every
+     * tab can be previewed with real data.
      */
-    suspend fun loadStarterCatalog() {
-        val starterItems = listOf(
-            ProductEntity(
-                name = "Ice (Tub)",
-                barcode = null,
-                unitsPerPack = 1,
-                costPriceCents = 150L,
-                sellingPriceCents = 500L,
-                stockQty = 20,
-                reorderThreshold = 5,
-                isFavorite = true
-            ),
-            ProductEntity(
-                name = "Egg (Medium)",
-                barcode = null,
-                unitsPerPack = 30,
-                costPriceCents = 750L,
-                sellingPriceCents = 900L,
-                stockQty = 18,
-                reorderThreshold = 10,
-                isFavorite = true
-            ),
-            ProductEntity(
-                name = "Lucky Me! Pancit Canton Original",
-                barcode = "4807770270017",
-                unitsPerPack = 12,
-                costPriceCents = 1350L,
-                sellingPriceCents = 1800L,
-                stockQty = 14,
-                reorderThreshold = 6,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Kopiko Blanca Twin Pack",
-                barcode = "4800016644801",
-                unitsPerPack = 10,
-                costPriceCents = 1300L,
-                sellingPriceCents = 1700L,
-                stockQty = 4,
-                reorderThreshold = 5,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Great Taste White Twin",
-                barcode = "4800016645112",
-                unitsPerPack = 10,
-                costPriceCents = 1250L,
-                sellingPriceCents = 1600L,
-                stockQty = 12,
-                reorderThreshold = 5,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Coca-Cola Mismo 295ml",
-                barcode = "4801981116003",
-                unitsPerPack = 12,
-                costPriceCents = 1600L,
-                sellingPriceCents = 2200L,
-                stockQty = 3,
-                reorderThreshold = 6,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Silver Swan Soy Sauce 100ml",
-                barcode = "4800010011104",
-                unitsPerPack = 12,
-                costPriceCents = 800L,
-                sellingPriceCents = 1100L,
-                stockQty = 9,
-                reorderThreshold = 4,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Surf Powder Cherry Blossom",
-                barcode = "4800888140111",
-                unitsPerPack = 12,
-                costPriceCents = 650L,
-                sellingPriceCents = 900L,
-                stockQty = 2,
-                reorderThreshold = 6,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Safeguard Pure White 60g",
-                barcode = "4902430861120",
-                unitsPerPack = 12,
-                costPriceCents = 2100L,
-                sellingPriceCents = 2800L,
-                stockQty = 7,
-                reorderThreshold = 3,
-                isFavorite = false
-            ),
-            ProductEntity(
-                name = "Bear Brand Swak 33g",
-                barcode = "4800361392242",
-                unitsPerPack = 12,
-                costPriceCents = 1100L,
-                sellingPriceCents = 1400L,
-                stockQty = 15,
-                reorderThreshold = 5,
-                isFavorite = false
-            )
-        )
-        productDao.insertAllIgnore(starterItems)
-    }
+    suspend fun loadStarterCatalog(): StarterSeedResult =
+        StarterDataSeeder.seed(db)
 
     suspend fun exportJson(): String = backupManager.exportToJson()
     suspend fun restoreJson(json: String): RestoreSummary = backupManager.restoreFromJson(json)

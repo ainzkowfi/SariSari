@@ -886,7 +886,7 @@ private fun TicketMetaRow(
 }
 
 @Composable
-private fun DashedTicketDivider(color: Color) {
+internal fun DashedTicketDivider(color: Color) {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()

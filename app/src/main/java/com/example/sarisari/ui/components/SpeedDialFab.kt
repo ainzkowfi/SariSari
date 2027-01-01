@@ -55,6 +55,7 @@ data class SpeedDialAction(
     val iconContainerColor: Color,
     val testTag: String,
     val contentDescription: String = label,
+    val badgeCount: Int = 0,
     val onClick: () -> Unit
 )
 
@@ -222,6 +223,20 @@ private fun SpeedDialActionRow(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            if (action.badgeCount > 0) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = if (action.badgeCount > 99) "99+" else action.badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Box(
                 contentAlignment = Alignment.Center,

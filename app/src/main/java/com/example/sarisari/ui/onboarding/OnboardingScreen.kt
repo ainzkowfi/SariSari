@@ -56,8 +56,10 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -945,6 +947,7 @@ private fun StockYourShelvesStepContent(
     onAddViaScanner: () -> Unit,
     onDeleteProduct: (ProductEntity) -> Unit
 ) {
+    var pendingDeleteProduct by remember { mutableStateOf<ProductEntity?>(null) }
     SariSariMascotVector(mood = MascotMood.SHELF_STOCK, size = 124.dp)
     Spacer(Modifier.height(12.dp))
     Text(
@@ -1064,7 +1067,7 @@ private fun StockYourShelvesStepContent(
                             )
                         }
                         IconButton(
-                            onClick = { onDeleteProduct(prod) },
+                            onClick = { pendingDeleteProduct = prod },
                             modifier = Modifier.testTag("onboarding_delete_product_${prod.id}")
                         ) {
                             Icon(
@@ -1099,6 +1102,37 @@ private fun StockYourShelvesStepContent(
     OnboardingTipCard(
         tip = "Store Tip: You can skip this step and add items anytime from the Stock tab."
     )
+
+    val productToDelete = pendingDeleteProduct
+    if (productToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteProduct = null },
+            title = { Text("Delete ${productToDelete.name}?") },
+            text = {
+                Text("This removes the item from your Stock list.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteProduct = null
+                        onDeleteProduct(productToDelete)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StoreTheme.semantics.danger,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_onboarding_product_button")
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteProduct = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable

@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -269,7 +270,7 @@ fun StoreSettingsSheet(
                 SettingsActionRow(
                     icon = Icons.Rounded.Inventory2,
                     title = "Load Starter Items",
-                    subtitle = "Add 10 common sari-sari staples",
+                    subtitle = "Add sample items, sales, utang & restocks",
                     testTag = "settings_load_starter_items_button",
                     onClick = {
                         onDismiss()
@@ -384,7 +385,7 @@ private fun SettingsGroupSection(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = title.uppercase(Locale.getDefault()),
+            text = title.uppercase(LocalLocale.current.platformLocale),
             style = MaterialTheme.typography.labelSmall.copy(
                 letterSpacing = 0.7.sp,
                 fontWeight = FontWeight.SemiBold

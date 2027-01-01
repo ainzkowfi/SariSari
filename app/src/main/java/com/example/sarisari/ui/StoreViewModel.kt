@@ -17,10 +17,15 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
+import com.example.sarisari.data.local.entity.StockingListItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
 import com.example.sarisari.data.repository.CartLine
 import com.example.sarisari.data.repository.DeleteProductResult
 import com.example.sarisari.data.repository.StoreRepository
+import com.example.sarisari.ui.restock.StockingListWithItems
+import com.example.sarisari.ui.restock.filterSuggestedRestockProducts
+import com.example.sarisari.ui.restock.fuzzyMatchProducts
+import com.example.sarisari.ui.restock.groupStockingHistory
 import com.example.sarisari.update.AppReleaseInfo
 import com.example.sarisari.update.AppUpdateManager
 import com.example.sarisari.update.UpdateState
@@ -214,6 +219,43 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it.stockQty <= threshold }
             .sortedWith(compareBy<ProductEntity> { it.stockQty }.thenBy { it.name })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockingListHistories: StateFlow<List<StockingListWithItems>> = combine(
+        repository.stockingLists,
+        repository.stockingListItems
+    ) { lists, items ->
+        groupStockingHistory(lists, items)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockingListItems: StateFlow<List<StockingListItemEntity>> = repository.stockingListItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedStockingListId = MutableStateFlow<Long?>(null)
+    val selectedStockingListId: StateFlow<Long?> = _selectedStockingListId.asStateFlow()
+
+    val unpickedStockingCount: StateFlow<Int> = stockingListHistories
+        .combine(MutableStateFlow(Unit)) { histories, _ ->
+            histories.filter { !it.list.isCompleted }.sumOf { it.unpickedCount }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val suggestedRestockProducts: StateFlow<List<ProductEntity>> = combine(
+        lowStockProducts,
+        stockingListHistories,
+        _selectedStockingListId
+    ) { lowStock, histories, selectedId ->
+        val selectedEntry = selectedId?.let { id -> histories.find { it.list.id == id } }
+        val activeItems = when {
+            selectedEntry == null -> histories.filter { !it.list.isCompleted }.flatMap { it.items }
+            selectedEntry.list.isCompleted -> emptyList()
+            else -> selectedEntry.items
+        }
+        filterSuggestedRestockProducts(lowStock, activeItems)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _pendingCustomStorePromotions = MutableStateFlow<List<StockingListItemEntity>>(emptyList())
+    val pendingCustomStorePromotions: StateFlow<List<StockingListItemEntity>> =
+        _pendingCustomStorePromotions.asStateFlow()
 
     val recentSales: StateFlow<List<SaleEntity>> = repository.recentSales
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -889,9 +931,181 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadStarterCatalog() {
         viewModelScope.launch {
-            repository.loadStarterCatalog()
-            _toastMessage.tryEmit("Added 10 starter items (no-SKU items added to Quick-Tap Grid)")
+            val result = repository.loadStarterCatalog()
+            val message = when {
+                !result.hasAnyChanges -> "Starter data is already loaded"
+                result.salesAdded > 0 || result.restocksAdded > 0 ->
+                    "Loaded ${result.productsAdded} items, ${result.salesAdded} sales, ${result.debtorsAdded} debtors & ${result.restocksAdded} restocks"
+                else ->
+                    "Added ${result.productsAdded} new starter items"
+            }
+            _toastMessage.tryEmit(message)
         }
+    }
+
+    fun searchProductsForStocking(query: String, limit: Int = 6): List<ProductEntity> =
+        fuzzyMatchProducts(allProducts.value, query, limit = limit)
+
+    fun openStockingListEntry(listId: Long) {
+        _selectedStockingListId.value = listId
+    }
+
+    fun closeStockingListEntry() {
+        _selectedStockingListId.value = null
+    }
+
+    fun startNewStockingList() {
+        viewModelScope.launch {
+            val newId = repository.createStockingList()
+            _selectedStockingListId.value = newId
+        }
+    }
+
+    fun duplicateStockingListAsNew(sourceListId: Long) {
+        viewModelScope.launch {
+            val newId = repository.cloneStockingList(sourceListId)
+            _selectedStockingListId.value = newId
+            _toastMessage.tryEmit("Started new stocking list from history")
+        }
+    }
+
+    fun deleteStockingList(listId: Long) {
+        viewModelScope.launch {
+            if (_selectedStockingListId.value == listId) {
+                _selectedStockingListId.value = null
+            }
+            repository.deleteStockingList(listId)
+            _toastMessage.tryEmit("Deleted stocking list")
+        }
+    }
+
+    fun addProductToStockingList(
+        listId: Long,
+        product: ProductEntity,
+        qtyToAdd: Int = 1
+    ) {
+        viewModelScope.launch {
+            val (targetListId, incremented) = repository.addProductToStockingList(
+                listId = listId,
+                product = product,
+                qtyToAdd = qtyToAdd
+            )
+            if (targetListId != listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new list · Added ${product.name}")
+            } else if (incremented) {
+                _toastMessage.tryEmit("Updated qty for ${product.name}")
+            } else {
+                _toastMessage.tryEmit("Added ${product.name} to list")
+            }
+        }
+    }
+
+    fun addCustomStockingItem(
+        listId: Long,
+        name: String,
+        plannedQty: Int = 1,
+        unitCostCents: Long = 0L
+    ) {
+        val cleaned = name.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            val targetListId = repository.addCustomStockingItem(
+                listId = listId,
+                name = cleaned,
+                plannedQty = plannedQty,
+                unitCostCents = unitCostCents
+            )
+            if (targetListId != listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new list · Added \"$cleaned\"")
+            } else {
+                _toastMessage.tryEmit("Added \"$cleaned\" to list")
+            }
+        }
+    }
+
+    fun toggleStockingItemChecked(item: StockingListItemEntity) {
+        viewModelScope.launch {
+            val targetListId = repository.toggleStockingItemChecked(item)
+            if (targetListId != item.listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new stocking list from history")
+            }
+        }
+    }
+
+    fun updateStockingItemQty(item: StockingListItemEntity, newQty: Int) {
+        val safeQty = newQty.coerceAtLeast(1)
+        if (safeQty == item.plannedQty) return
+        viewModelScope.launch {
+            val targetListId = repository.updateStockingItemQty(item, safeQty)
+            if (targetListId != item.listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new stocking list from history")
+            }
+        }
+    }
+
+    fun updateStockingItemUnitCost(item: StockingListItemEntity, unitCostCents: Long) {
+        val safeCents = unitCostCents.coerceAtLeast(0L)
+        if (safeCents == item.unitCostCents) return
+        viewModelScope.launch {
+            val targetListId = repository.updateStockingItemUnitCost(item, safeCents)
+            if (targetListId != item.listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new stocking list from history")
+            }
+        }
+    }
+
+    fun deleteStockingItem(item: StockingListItemEntity) {
+        viewModelScope.launch {
+            val targetListId = repository.deleteStockingItem(item)
+            if (targetListId != item.listId) {
+                _selectedStockingListId.value = targetListId
+                _toastMessage.tryEmit("Started new stocking list from history")
+            }
+        }
+    }
+
+    fun commitCheckedStockingItems(
+        listId: Long,
+        onComplete: (hasCustomPromotions: Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val summary = repository.commitCheckedStockingItems(listId)
+                val hasPromotions = summary.customStoreItems.isNotEmpty()
+                if (hasPromotions) {
+                    _pendingCustomStorePromotions.value = summary.customStoreItems
+                }
+                val parts = buildList {
+                    if (summary.restockedCount > 0) {
+                        add("${summary.restockedCount} ${if (summary.restockedCount == 1) "product" else "products"} restocked")
+                    }
+                    if (summary.customStoreItems.isNotEmpty()) {
+                        add("${summary.customStoreItems.size} custom ${if (summary.customStoreItems.size == 1) "item" else "items"} ready to catalog")
+                    }
+                }
+                _toastMessage.tryEmit(
+                    if (parts.isEmpty()) "No picked items to receive"
+                    else parts.joinToString(" · ")
+                )
+                onComplete(hasPromotions)
+            } catch (e: Exception) {
+                _toastMessage.tryEmit("Could not receive stock: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    fun popNextCustomStorePromotion() {
+        val current = _pendingCustomStorePromotions.value
+        _pendingCustomStorePromotions.value = if (current.isEmpty()) emptyList() else current.drop(1)
+    }
+
+    fun dismissAllCustomStorePromotions() {
+        _pendingCustomStorePromotions.value = emptyList()
     }
 
     fun updateStoreName(name: String) {

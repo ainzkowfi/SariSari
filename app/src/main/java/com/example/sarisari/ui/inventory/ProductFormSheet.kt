@@ -91,6 +91,9 @@ import java.util.UUID
 fun ProductFormSheet(
     existing: ProductEntity? = null,
     prefillBarcode: String? = null,
+    prefillName: String? = null,
+    prefillCostPriceCents: Long? = null,
+    prefillStockQty: Int? = null,
     isUnknownBarcodeMode: Boolean = false,
     onDismiss: () -> Unit,
     onDelete: ((ProductEntity) -> Unit)? = null,
@@ -112,13 +115,17 @@ fun ProductFormSheet(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showImagePreviewModal by remember { mutableStateOf(false) }
 
-    var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
+    var name by remember(existing, prefillName) { mutableStateOf(existing?.name ?: prefillName.orEmpty()) }
     var barcode by remember(existing, prefillBarcode) {
         mutableStateOf(prefillBarcode ?: existing?.barcode ?: "")
     }
-    var costText by remember(existing) {
+    var costText by remember(existing, prefillCostPriceCents) {
         mutableStateOf(
-            existing?.let { "%.2f".format(it.costPriceCents / 100.0) } ?: ""
+            when {
+                existing != null -> "%.2f".format(existing.costPriceCents / 100.0)
+                prefillCostPriceCents != null && prefillCostPriceCents > 0L -> "%.2f".format(prefillCostPriceCents / 100.0)
+                else -> ""
+            }
         )
     }
     var priceText by remember(existing) {
@@ -126,7 +133,9 @@ fun ProductFormSheet(
             existing?.let { "%.2f".format(it.sellingPriceCents / 100.0) } ?: ""
         )
     }
-    var stockText by remember(existing) { mutableStateOf((existing?.stockQty ?: 10).toString()) }
+    var stockText by remember(existing, prefillStockQty) {
+        mutableStateOf((existing?.stockQty ?: prefillStockQty ?: 10).toString())
+    }
     var isFavorite by remember(existing, prefillBarcode) {
         mutableStateOf(existing?.isFavorite ?: prefillBarcode.isNullOrBlank())
     }
@@ -501,7 +510,7 @@ fun ProductFormSheet(
                         isFavorite = cleaned.isEmpty()
                     }
                 },
-                label = { Text("Barcode (optional for tingi / ice)") },
+                label = { Text("Barcode (optional)") },
                 leadingIcon = {
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
                 },

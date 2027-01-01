@@ -11,11 +11,14 @@ import com.example.sarisari.data.local.dao.DebtorDao
 import com.example.sarisari.data.local.dao.ProductDao
 import com.example.sarisari.data.local.dao.RestockDao
 import com.example.sarisari.data.local.dao.SaleDao
+import com.example.sarisari.data.local.dao.StockingListDao
 import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
+import com.example.sarisari.data.local.entity.StockingListEntity
+import com.example.sarisari.data.local.entity.StockingListItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
 
 @Database(
@@ -25,9 +28,11 @@ import com.example.sarisari.data.local.entity.UtangPaymentEntity
         SaleEntity::class,
         SaleItemEntity::class,
         UtangPaymentEntity::class,
-        RestockLogEntity::class
+        RestockLogEntity::class,
+        StockingListEntity::class,
+        StockingListItemEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(StoreConverters::class)
@@ -36,6 +41,7 @@ abstract class StoreDatabase : RoomDatabase() {
     abstract fun debtorDao(): DebtorDao
     abstract fun saleDao(): SaleDao
     abstract fun restockDao(): RestockDao
+    abstract fun stockingListDao(): StockingListDao
 
     companion object {
         @Volatile
@@ -161,6 +167,95 @@ abstract class StoreDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stocking_list_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        productId INTEGER,
+                        name TEXT NOT NULL,
+                        plannedQty INTEGER NOT NULL,
+                        unitCostCents INTEGER NOT NULL,
+                        isPersonal INTEGER NOT NULL,
+                        isChecked INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(productId) REFERENCES products(id) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stocking_list_items_productId ON stocking_list_items (productId)")
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stocking_lists (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        completedAt INTEGER,
+                        isCompleted INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                val hasExistingItems = db.query("SELECT COUNT(*) FROM stocking_list_items").use { cursor ->
+                    cursor.moveToFirst() && cursor.getInt(0) > 0
+                }
+                if (hasExistingItems) {
+                    val (minCreated, maxCreated) = db.query(
+                        "SELECT MIN(createdAt), MAX(createdAt) FROM stocking_list_items"
+                    ).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            cursor.getLong(0) to cursor.getLong(1)
+                        } else {
+                            val now = System.currentTimeMillis()
+                            now to now
+                        }
+                    }
+                    db.execSQL(
+                        "INSERT INTO stocking_lists (id, createdAt, updatedAt, completedAt, isCompleted) VALUES (1, ?, ?, NULL, 0)",
+                        arrayOf<Any?>(minCreated, maxCreated)
+                    )
+                }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS stocking_list_items_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        listId INTEGER NOT NULL,
+                        productId INTEGER,
+                        name TEXT NOT NULL,
+                        plannedQty INTEGER NOT NULL,
+                        unitCostCents INTEGER NOT NULL,
+                        isPersonal INTEGER NOT NULL,
+                        isChecked INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(listId) REFERENCES stocking_lists(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(productId) REFERENCES products(id) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                if (hasExistingItems) {
+                    db.execSQL(
+                        """
+                        INSERT INTO stocking_list_items_new (
+                            id, listId, productId, name, plannedQty, unitCostCents, isPersonal, isChecked, createdAt
+                        )
+                        SELECT
+                            id, 1, productId, name, plannedQty, unitCostCents, isPersonal, isChecked, createdAt
+                        FROM stocking_list_items
+                        """.trimIndent()
+                    )
+                }
+                db.execSQL("DROP TABLE stocking_list_items")
+                db.execSQL("ALTER TABLE stocking_list_items_new RENAME TO stocking_list_items")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stocking_list_items_listId ON stocking_list_items (listId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_stocking_list_items_productId ON stocking_list_items (productId)")
+            }
+        }
+
         fun getInstance(context: Context): StoreDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -168,7 +263,15 @@ abstract class StoreDatabase : RoomDatabase() {
                     StoreDatabase::class.java,
                     "sarisari_store.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

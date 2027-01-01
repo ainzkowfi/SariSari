@@ -116,3 +116,45 @@ data class RestockLogEntity(
     val supplierNote: String? = null,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "stocking_lists")
+data class StockingListEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val completedAt: Long? = null,
+    val isCompleted: Boolean = false
+)
+
+@Entity(
+    tableName = "stocking_list_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = StockingListEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["listId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = ProductEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["productId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("listId"), Index("productId")]
+)
+data class StockingListItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val listId: Long = 0L,
+    val productId: Long? = null,
+    val name: String,
+    val plannedQty: Int = 1,
+    val unitCostCents: Long = 0L,
+    val isPersonal: Boolean = false,
+    val isChecked: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val unitCost: Double get() = unitCostCents / 100.0
+    val lineTotalCents: Long get() = unitCostCents * plannedQty.coerceAtLeast(0)
+}

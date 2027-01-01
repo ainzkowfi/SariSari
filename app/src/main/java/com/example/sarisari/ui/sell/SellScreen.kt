@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -77,10 +78,13 @@ import coil.compose.AsyncImage
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.repository.CartLine
+import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.insights.HottestPeriod
+import com.example.sarisari.ui.insights.buildTopHottestProducts
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.CardPriceStyle
@@ -92,6 +96,7 @@ import java.io.File
 fun SellScreen(
     storeName: String,
     products: List<ProductEntity>,
+    dailySalesGroups: List<DailySalesGroup> = emptyList(),
     cartLines: List<CartLine>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
@@ -111,6 +116,15 @@ fun SellScreen(
     }
     val cartTotalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
     val cartItemCount = remember(cartLines) { cartLines.sumOf { it.qty } }
+
+    // Top 4 best-selling live products across recorded sales (shown first when not searching)
+    val topSellingProducts = remember(products, dailySalesGroups) {
+        resolveTopSellingProducts(
+            products = products,
+            dailySalesGroups = dailySalesGroups,
+            limit = 4
+        )
+    }
 
     // Quick-Tap Grid displays items toggled on (No-SKU items default to ON when created, toggleable OFF anytime)
     val quickTapProducts = remember(products) {
@@ -203,70 +217,138 @@ fun SellScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            SectionHeader(
-                title = if (searchQuery.isBlank()) "Quick-Tap Grid" else "Results (${displayedProducts.size})",
-                trailing = {
-                    if (searchQuery.isBlank()) {
-                        TextButton(
-                            onClick = { showQuickTapSheet = true },
-                            modifier = Modifier.testTag("edit_quick_tap_button")
-                        ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Edit Grid", style = MaterialTheme.typography.labelLarge)
-                        }
-                    } else {
-                        TextButton(onClick = onOpenAddProduct) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New Item", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            )
-            Spacer(Modifier.height(6.dp))
+            val gridBottomPadding = if (cartItemCount > 0) bottomNavInset + 148.dp else bottomNavInset + 80.dp
 
-            if (searchQuery.isBlank() && quickTapProducts.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Rounded.GridView,
-                    title = if (products.isEmpty()) "Quick-tap grid is empty" else "No pinned items yet",
-                    subtitle = "Click Edit Grid on the top right to add products. No SKU products will be added automatically.",
-                    illustration = {
-                        SariSariMascotVector(
-                            mood = MascotMood.WELCOME_WAVE,
-                            size = 116.dp
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = bottomNavInset)
-                )
-            } else if (displayedProducts.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Rounded.Search,
-                    title = "No matching item",
-                    subtitle = "Try another keyword or tap the scan button below.",
-                    actionLabel = "Clear Search",
-                    onAction = { onSearchChange("") },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = bottomNavInset)
-                )
-            } else {
+            if (searchQuery.isBlank() && topSellingProducts.isNotEmpty()) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 152.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = if (cartItemCount > 0) bottomNavInset + 148.dp else bottomNavInset + 80.dp),
+                    contentPadding = PaddingValues(bottom = gridBottomPadding),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(displayedProducts, key = { it.id }) { product ->
+                    item(key = "header_top_selling", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader(
+                            title = "Top Selling",
+                            modifier = Modifier.testTag("top_selling_section_header")
+                        )
+                    }
+                    items(topSellingProducts, key = { "top_${it.id}" }) { product ->
                         QuickTapProductCard(
                             product = product,
                             qtyInCart = cartQtyById[product.id] ?: 0,
                             lowStockThreshold = lowStockThreshold,
+                            tileTestTag = "top_selling_tile_${product.id}",
                             onTap = { onAddToCart(product) }
                         )
+                    }
+
+                    item(key = "header_quick_tap", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(modifier = Modifier.padding(top = 6.dp)) {
+                            SectionHeader(
+                                title = "Quick-Tap Grid",
+                                trailing = {
+                                    TextButton(
+                                        onClick = { showQuickTapSheet = true },
+                                        modifier = Modifier.testTag("edit_quick_tap_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Edit Grid", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (quickTapProducts.isEmpty()) {
+                        item(key = "empty_quick_tap", span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyState(
+                                icon = Icons.Rounded.GridView,
+                                title = "No pinned items yet",
+                                subtitle = "Click Edit Grid on the top right to add products. No SKU products will be added automatically.",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp)
+                            )
+                        }
+                    } else {
+                        items(quickTapProducts, key = { "qt_${it.id}" }) { product ->
+                            QuickTapProductCard(
+                                product = product,
+                                qtyInCart = cartQtyById[product.id] ?: 0,
+                                lowStockThreshold = lowStockThreshold,
+                                onTap = { onAddToCart(product) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                SectionHeader(
+                    title = if (searchQuery.isBlank()) "Quick-Tap Grid" else "Results (${displayedProducts.size})",
+                    trailing = {
+                        if (searchQuery.isBlank()) {
+                            TextButton(
+                                onClick = { showQuickTapSheet = true },
+                                modifier = Modifier.testTag("edit_quick_tap_button")
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Edit Grid", style = MaterialTheme.typography.labelLarge)
+                            }
+                        } else {
+                            TextButton(onClick = onOpenAddProduct) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New Item", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+
+                if (searchQuery.isBlank() && quickTapProducts.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Rounded.GridView,
+                        title = if (products.isEmpty()) "Quick-tap grid is empty" else "No pinned items yet",
+                        subtitle = "Click Edit Grid on the top right to add products. No SKU products will be added automatically.",
+                        illustration = {
+                            SariSariMascotVector(
+                                mood = MascotMood.WELCOME_WAVE,
+                                size = 116.dp
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = bottomNavInset)
+                    )
+                } else if (displayedProducts.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Rounded.Search,
+                        title = "No matching item",
+                        subtitle = "Try another keyword or tap the scan button below.",
+                        actionLabel = "Clear Search",
+                        onAction = { onSearchChange("") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = bottomNavInset)
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 152.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = gridBottomPadding),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(displayedProducts, key = { it.id }) { product ->
+                            QuickTapProductCard(
+                                product = product,
+                                qtyInCart = cartQtyById[product.id] ?: 0,
+                                lowStockThreshold = lowStockThreshold,
+                                onTap = { onAddToCart(product) }
+                            )
+                        }
                     }
                 }
             }
@@ -350,6 +432,7 @@ private fun QuickTapProductCard(
     product: ProductEntity,
     qtyInCart: Int,
     lowStockThreshold: Int = 5,
+    tileTestTag: String = "product_tile_${product.id}",
     onTap: () -> Unit
 ) {
     val isLow = product.stockQty <= lowStockThreshold
@@ -378,7 +461,7 @@ private fun QuickTapProductCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(164.dp)
-            .testTag("product_tile_${product.id}")
+            .testTag(tileTestTag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Dimmed product card content wrapper when out of stock
@@ -665,3 +748,18 @@ private fun ManageQuickTapSheet(
 
 internal fun filterQuickTapProducts(products: List<ProductEntity>): List<ProductEntity> =
     products.filter { it.isFavorite }.sortedBy { it.name }
+
+internal fun resolveTopSellingProducts(
+    products: List<ProductEntity>,
+    dailySalesGroups: List<DailySalesGroup>,
+    limit: Int = 4
+): List<ProductEntity> {
+    if (limit <= 0 || products.isEmpty() || dailySalesGroups.isEmpty()) return emptyList()
+    val productById = products.associateBy { it.id }
+    val ranked = buildTopHottestProducts(
+        dailySalesGroups = dailySalesGroups,
+        period = HottestPeriod.ALL,
+        limit = Int.MAX_VALUE
+    )
+    return ranked.mapNotNull { productById[it.productId] }.take(limit)
+}

@@ -7,8 +7,17 @@ import com.example.sarisari.data.local.entity.DebtorEntity
 import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
+import com.example.sarisari.data.local.entity.StockingListEntity
+import com.example.sarisari.data.local.entity.StockingListItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
 import com.example.sarisari.data.local.shouldShowInitialOnboarding
+import com.example.sarisari.data.repository.StarterDataSeeder
+import com.example.sarisari.ui.restock.computeStockingSubtotals
+import com.example.sarisari.ui.restock.filterSuggestedRestockProducts
+import com.example.sarisari.ui.restock.formatFullStockingTimestamp
+import com.example.sarisari.ui.restock.fuzzyMatchProducts
+import com.example.sarisari.ui.restock.groupStockingHistory
+import com.example.sarisari.ui.restock.levenshteinDistance
 import com.example.sarisari.ui.DailyItemSalesSummary
 import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.DebtorLedgerSummary
@@ -23,6 +32,7 @@ import com.example.sarisari.ui.insights.buildLast7DaysSeries
 import com.example.sarisari.ui.insights.buildTopHottestProducts
 import com.example.sarisari.ui.insights.computeMonthHeatmapSummary
 import com.example.sarisari.ui.sell.filterQuickTapProducts
+import com.example.sarisari.ui.sell.resolveTopSellingProducts
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -660,6 +670,162 @@ class StoreBusinessLogicTest {
 
         val quickTap = filterQuickTapProducts(listOf(iceAutoOn, eggToggledOff, cokePinned))
         assertEquals(listOf("Coca-Cola Mismo", "Ice (Tub)"), quickTap.map { it.name })
+    }
+
+    @Test
+    fun resolveTopSellingProducts_returnsTopFourLiveProductsAndSkipsDeleted() {
+        val catalog = (1L..5L).map { id ->
+            ProductEntity(
+                id = id,
+                name = "Item $id",
+                costPriceCents = 500L,
+                sellingPriceCents = 1000L,
+                stockQty = 10
+            )
+        }
+        val group = DailySalesGroup(
+            dayKey = "2026-12-30",
+            displayLabel = "Dec 30, 2026",
+            totalSalesCents = 10000L,
+            transactionCount = 1,
+            tickets = emptyList(),
+            itemsSold = listOf(
+                DailyItemSalesSummary(99L, "Deleted Top", totalQty = 50, totalRevenueCents = 50000L),
+                DailyItemSalesSummary(3L, "Item 3", totalQty = 20, totalRevenueCents = 20000L),
+                DailyItemSalesSummary(1L, "Item 1", totalQty = 15, totalRevenueCents = 15000L),
+                DailyItemSalesSummary(5L, "Item 5", totalQty = 12, totalRevenueCents = 12000L),
+                DailyItemSalesSummary(2L, "Item 2", totalQty = 9, totalRevenueCents = 9000L),
+                DailyItemSalesSummary(4L, "Item 4", totalQty = 4, totalRevenueCents = 4000L)
+            )
+        )
+
+        val topFour = resolveTopSellingProducts(catalog, listOf(group), limit = 4)
+        assertEquals(listOf(3L, 1L, 5L, 2L), topFour.map { it.id })
+        assertTrue(resolveTopSellingProducts(catalog, emptyList(), limit = 4).isEmpty())
+    }
+
+    @Test
+    fun starterDataSeeder_specsAreConsistentAndPopulateTopFour() {
+        val products = StarterDataSeeder.buildStarterProducts()
+        val barcodes = products.mapNotNull { it.barcode }
+        assertEquals("Barcodes must be unique", barcodes.size, barcodes.toSet().size)
+        val noSkuNames = products.filter { it.barcode == null }.map { it.name.trim().lowercase() }
+        assertEquals("No-SKU names must be unique", noSkuNames.size, noSkuNames.toSet().size)
+
+        val productByName = products.associateBy { it.name }
+        assertTrue(products.any { it.stockQty == 0 })
+        assertTrue(products.any { it.stockQty in 1..it.reorderThreshold })
+        assertTrue(products.any { it.name.startsWith("Placeholder") })
+
+        val debtors = StarterDataSeeder.buildSampleDebtorNames().toSet()
+        val sales = StarterDataSeeder.buildSampleSaleSpecs()
+        val unitsSold = mutableMapOf<String, Int>()
+        sales.forEach { sale ->
+            if (sale.paymentType == PaymentType.UTANG) {
+                assertTrue("Unknown debtor ${sale.debtorName}", sale.debtorName in debtors)
+            }
+            sale.lines.forEach { line ->
+                assertTrue("Unknown product ${line.productName}", line.productName in productByName)
+                unitsSold[line.productName] = (unitsSold[line.productName] ?: 0) + line.qty
+            }
+        }
+
+        val topFourNames = unitsSold.entries
+            .sortedByDescending { it.value }
+            .take(4)
+            .map { it.key }
+        assertEquals(
+            listOf(
+                "Ice (Tub)",
+                "Lucky Me! Pancit Canton Original",
+                "SkyFlakes Crackers",
+                "Coca-Cola Mismo 295ml"
+            ),
+            topFourNames
+        )
+
+        val titaLindaSalesTotal = sales
+            .filter { it.debtorName == "Tita Linda" }
+            .sumOf { sale -> sale.lines.sumOf { line -> productByName.getValue(line.productName).sellingPriceCents * line.qty } }
+        val titaLindaPaid = StarterDataSeeder.buildSampleFollowUpPayments()
+            .filter { it.debtorName == "Tita Linda" }
+            .sumOf { it.amountCents }
+        assertEquals("Tita Linda should be settled in full", titaLindaSalesTotal, titaLindaPaid)
+
+        StarterDataSeeder.buildSampleRestockSpecs().forEach { log ->
+            assertTrue("Unknown restock product ${log.productName}", log.productName in productByName)
+        }
+
+        val now = System.currentTimeMillis()
+        val todayTs = StarterDataSeeder.resolveTodayTimestamp(now, minutesAgo = 180L)
+        assertTrue(todayTs <= now)
+    }
+
+    @Test
+    fun stockingListHelpers_fuzzySearchSuggestionsAndSubtotals() {
+        val products = listOf(
+            ProductEntity(id = 1L, name = "Coca-Cola Mismo 295ml", costPriceCents = 1600L, sellingPriceCents = 2200L, stockQty = 2),
+            ProductEntity(id = 2L, name = "Lucky Me! Pancit Canton", costPriceCents = 1350L, sellingPriceCents = 1800L, stockQty = 4),
+            ProductEntity(id = 3L, name = "Bear Brand Swak", costPriceCents = 1100L, sellingPriceCents = 1400L, stockQty = 12),
+            ProductEntity(id = 4L, name = "C2 Solo Apple", costPriceCents = 1100L, sellingPriceCents = 1500L, stockQty = 0)
+        )
+
+        // Exact prefix, word-start, substring, and typo tolerance (Levenshtein <= 2)
+        assertEquals(1L, fuzzyMatchProducts(products, "coca").first().id)
+        assertEquals(2L, fuzzyMatchProducts(products, "canton").first().id)
+        assertEquals(2L, fuzzyMatchProducts(products, "canto").first().id)
+        assertEquals(3L, fuzzyMatchProducts(products, "brnd").first().id)
+        assertTrue(levenshteinDistance("pancit", "panct") == 1)
+        assertTrue(levenshteinDistance("canton", "canto") == 1)
+
+        // Suggestions exclude already-listed Store items (checked or unchecked), keep Personal separate
+        val activeItems = listOf(
+            StockingListItemEntity(id = 1L, productId = 1L, name = "Coca-Cola Mismo 295ml", plannedQty = 6, unitCostCents = 1600L, isPersonal = false, isChecked = true),
+            StockingListItemEntity(id = 2L, productId = 2L, name = "Lucky Me! Pancit Canton", plannedQty = 12, unitCostCents = 1350L, isPersonal = false, isChecked = false),
+            StockingListItemEntity(id = 3L, productId = null, name = "Lunchbox", plannedQty = 1, unitCostCents = 15000L, isPersonal = true, isChecked = true),
+            StockingListItemEntity(id = 4L, productId = 4L, name = "C2 Solo Apple", plannedQty = 4, unitCostCents = 1100L, isPersonal = true, isChecked = false)
+        )
+        val lowStock = products.filter { it.stockQty <= 5 }
+        val suggestedIds = filterSuggestedRestockProducts(lowStock, activeItems).map { it.id }
+        assertEquals(listOf(4L), suggestedIds)
+
+        // Checked total sums only picked Store items
+        val subtotals = computeStockingSubtotals(activeItems)
+        assertEquals(24600L, subtotals.checkedTotalCents)
+        assertEquals(2, subtotals.checkedCount)
+        assertEquals(4, subtotals.totalCount)
+    }
+
+    @Test
+    fun stockingHistory_groupsItemsAndFormatsFullWordTimestamp() {
+        val activeList = StockingListEntity(id = 10L, createdAt = 1000L, updatedAt = 2000L, isCompleted = false)
+        val pastList = StockingListEntity(id = 5L, createdAt = 500L, updatedAt = 600L, completedAt = 1798810980000L, isCompleted = true)
+        val items = listOf(
+            StockingListItemEntity(id = 1L, listId = 10L, name = "Coffee", plannedQty = 2, unitCostCents = 1000L, isChecked = false),
+            StockingListItemEntity(id = 2L, listId = 10L, name = "Sugar", plannedQty = 1, unitCostCents = 3500L, isChecked = true),
+            StockingListItemEntity(id = 3L, listId = 5L, name = "Ice", plannedQty = 3, unitCostCents = 500L, isChecked = true)
+        )
+
+        val grouped = groupStockingHistory(listOf(activeList, pastList), items)
+        assertEquals(2, grouped.size)
+        assertEquals(2, grouped[0].itemCount)
+        assertEquals(1, grouped[0].unpickedCount)
+        assertEquals(5500L, grouped[0].totalEstimateCents)
+        assertEquals(3500L, grouped[0].checkedTotalCents)
+        assertEquals(1, grouped[1].itemCount)
+        assertEquals(1500L, grouped[1].totalEstimateCents)
+        assertEquals(1798810980000L, grouped[1].displayTimestampMillis)
+
+        // Full weekday and month words (never abbreviated)
+        val formatted = formatFullStockingTimestamp(1798810980000L)
+        val fullWeekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        val fullMonths = listOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+        assertTrue(fullWeekdays.any { formatted.startsWith(it) })
+        assertTrue(fullMonths.any { formatted.contains(it) })
+        assertTrue(formatted.contains("2027"))
     }
 }
 

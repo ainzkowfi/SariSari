@@ -3,6 +3,7 @@ package com.example.sarisari.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -10,7 +11,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,13 +37,18 @@ import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
+import android.provider.OpenableColumns
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +59,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -92,6 +102,7 @@ import com.example.sarisari.ui.insights.StoreSettingsSheet
 import com.example.sarisari.ui.inventory.ProductFormSheet
 import com.example.sarisari.ui.onboarding.OnboardingScreen
 import com.example.sarisari.ui.restock.RestockItemSheet
+import com.example.sarisari.ui.restock.StockingListModal
 import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
@@ -131,6 +142,11 @@ fun SariSariApp(viewModel: StoreViewModel) {
 
     val products by viewModel.allProducts.collectAsStateWithLifecycle()
     val lowStock by viewModel.lowStockProducts.collectAsStateWithLifecycle()
+    val stockingListHistories by viewModel.stockingListHistories.collectAsStateWithLifecycle()
+    val selectedStockingListId by viewModel.selectedStockingListId.collectAsStateWithLifecycle()
+    val unpickedStockingCount by viewModel.unpickedStockingCount.collectAsStateWithLifecycle()
+    val suggestedRestockProducts by viewModel.suggestedRestockProducts.collectAsStateWithLifecycle()
+    val pendingCustomStorePromotions by viewModel.pendingCustomStorePromotions.collectAsStateWithLifecycle()
     val cartLines by viewModel.cartLines.collectAsStateWithLifecycle()
     val pendingRemovedCartItem by viewModel.pendingRemovedCartItem.collectAsStateWithLifecycle()
     val debtorLedgers by viewModel.debtorLedgers.collectAsStateWithLifecycle()
@@ -167,6 +183,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
     var stockFabExpanded by remember { mutableStateOf(false) }
     var showCurrentSale by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showStockingListModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collectLatest { msg ->
@@ -204,17 +221,28 @@ fun SariSariApp(viewModel: StoreViewModel) {
         }
     }
 
+    var pendingRestoreBackup by remember { mutableStateOf<Pair<String, String>?>(null) }
+
     val jsonRestoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 try {
+                    val fileName = context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "backup file"
                     val content = context.contentResolver.openInputStream(uri)?.use {
                         it.bufferedReader(Charsets.UTF_8).readText()
                     }
                     if (!content.isNullOrBlank()) {
-                        viewModel.restoreFromJsonString(content)
+                        pendingRestoreBackup = fileName to content
                     } else {
                         viewModel.notify("Selected file is empty")
                     }
@@ -404,26 +432,14 @@ fun SariSariApp(viewModel: StoreViewModel) {
         }
     }
 
-    if (showCurrentSale && (cartLines.isNotEmpty() || pendingRemovedCartItem != null)) {
-        CurrentSaleScreen(
-            cartLines = cartLines,
-            pendingUndo = pendingRemovedCartItem,
-            debtorLedgers = debtorLedgers,
-            onIncrement = { viewModel.addToCart(it) },
-            onDecrement = viewModel::decrementFromCart,
-            onRemove = viewModel::removeFromCart,
-            onUndoRemove = viewModel::undoRemoveFromCart,
-            onDismissUndo = viewModel::dismissUndoRemove,
-            onClear = viewModel::clearCart,
-            onCheckout = { paymentType, debtorName, tenderedCents ->
-                viewModel.checkout(paymentType, debtorName, tenderedCents)
-            },
-            onDismiss = {
-                viewModel.dismissUndoRemove()
-                showCurrentSale = false
-            }
-        )
-        return
+    val isCurrentSaleVisible = showCurrentSale && (cartLines.isNotEmpty() || pendingRemovedCartItem != null)
+    var displayedCartLines by remember { mutableStateOf(cartLines) }
+    if (cartLines.isNotEmpty()) {
+        displayedCartLines = cartLines
+    }
+    var displayedPendingUndo by remember { mutableStateOf(pendingRemovedCartItem) }
+    if (isCurrentSaleVisible) {
+        displayedPendingUndo = pendingRemovedCartItem
     }
 
     BoxWithConstraints(
@@ -553,6 +569,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
                         SellScreen(
                             storeName = settings.storeName,
                             products = products,
+                            dailySalesGroups = dailySalesGroups,
                             cartLines = cartLines,
                             searchQuery = sellSearch,
                             onSearchChange = viewModel::setSellSearch,
@@ -664,11 +681,23 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 }
             }
 
-            // Two-option FAB on Stock: 1) Scan Barcode, 2) Add Manually
+            // Three-option FAB on Stock: 1) Stocking List, 2) Scan Barcode, 3) Add Manually
             if (showStockSpeedDialFab && !isImeVisible) {
                 SpeedDialOverlay(
                     expanded = stockFabExpanded,
                     actions = listOf(
+                        SpeedDialAction(
+                            label = "Stocking List",
+                            icon = Icons.Rounded.Checklist,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconContainerColor = StoreTheme.semantics.brandContainer,
+                            testTag = "stock_fab_stocking_list",
+                            badgeCount = unpickedStockingCount,
+                            onClick = {
+                                viewModel.closeStockingListEntry()
+                                showStockingListModal = true
+                            }
+                        ),
                         SpeedDialAction(
                             label = "Scan Barcode",
                             icon = Icons.Rounded.QrCodeScanner,
@@ -705,6 +734,51 @@ fun SariSariApp(viewModel: StoreViewModel) {
                     onExpandedChange = { stockFabExpanded = it }
                 )
             }
+        }
+
+        // Subtle dim scrim behind the rising Current Sale sheet
+        AnimatedVisibility(
+            visible = isCurrentSaleVisible,
+            enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.24f))
+            )
+        }
+
+        // Fast bottom-anchored slide + fade transition rising from the floating cart bar
+        AnimatedVisibility(
+            visible = isCurrentSaleVisible,
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                initialOffsetY = { fullHeight -> fullHeight / 3 }
+            ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing),
+                targetOffsetY = { fullHeight -> fullHeight / 3 }
+            ) + fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing))
+        ) {
+            CurrentSaleScreen(
+                cartLines = if (isCurrentSaleVisible) cartLines else displayedCartLines,
+                pendingUndo = if (isCurrentSaleVisible) pendingRemovedCartItem else displayedPendingUndo,
+                debtorLedgers = debtorLedgers,
+                onIncrement = { viewModel.addToCart(it) },
+                onDecrement = viewModel::decrementFromCart,
+                onRemove = viewModel::removeFromCart,
+                onUndoRemove = viewModel::undoRemoveFromCart,
+                onDismissUndo = viewModel::dismissUndoRemove,
+                onClear = viewModel::clearCart,
+                onCheckout = { paymentType, debtorName, tenderedCents ->
+                    viewModel.checkout(paymentType, debtorName, tenderedCents)
+                },
+                onDismiss = {
+                    viewModel.dismissUndoRemove()
+                    showCurrentSale = false
+                }
+            )
         }
     }
 
@@ -750,6 +824,73 @@ fun SariSariApp(viewModel: StoreViewModel) {
             onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
             onInstallReady = viewModel::installDownloadedApk,
             onDismiss = viewModel::dismissUpdateDialog
+        )
+    }
+
+    if (showStockingListModal) {
+        StockingListModal(
+            histories = stockingListHistories,
+            selectedListId = selectedStockingListId,
+            allProducts = products,
+            suggestedLowStock = suggestedRestockProducts,
+            lowStockThreshold = settings.lowStockThreshold,
+            onOpenEntry = viewModel::openStockingListEntry,
+            onBackToHistory = viewModel::closeStockingListEntry,
+            onStartNewList = viewModel::startNewStockingList,
+            onDuplicateAsNew = viewModel::duplicateStockingListAsNew,
+            onDeleteList = viewModel::deleteStockingList,
+            onAddProduct = { listId, product ->
+                viewModel.addProductToStockingList(listId = listId, product = product, qtyToAdd = 1)
+            },
+            onAddCustom = { listId, name ->
+                viewModel.addCustomStockingItem(
+                    listId = listId,
+                    name = name,
+                    plannedQty = 1,
+                    unitCostCents = 0L
+                )
+            },
+            onToggleChecked = viewModel::toggleStockingItemChecked,
+            onUpdateQty = viewModel::updateStockingItemQty,
+            onUpdateUnitCost = viewModel::updateStockingItemUnitCost,
+            onDeleteItem = viewModel::deleteStockingItem,
+            onCommitChecked = { listId ->
+                viewModel.commitCheckedStockingItems(listId) { hasCustomPromotions ->
+                    viewModel.closeStockingListEntry()
+                    if (hasCustomPromotions) {
+                        showStockingListModal = false
+                    }
+                }
+            },
+            onDismiss = {
+                viewModel.closeStockingListEntry()
+                showStockingListModal = false
+            }
+        )
+    }
+
+    val nextCustomStorePromotion = pendingCustomStorePromotions.firstOrNull()
+    if (!showStockingListModal && !showAddProductSheet && editingProduct == null && nextCustomStorePromotion != null) {
+        ProductFormSheet(
+            prefillName = nextCustomStorePromotion.name,
+            prefillCostPriceCents = nextCustomStorePromotion.unitCostCents,
+            prefillStockQty = nextCustomStorePromotion.plannedQty,
+            onDismiss = { viewModel.popNextCustomStorePromotion() },
+            onSave = { name, barcode, unitsPerPack, cost, price, stock, reorder, fav, imagePath ->
+                viewModel.saveProduct(
+                    existing = null,
+                    name = name,
+                    barcode = barcode,
+                    unitsPerPack = unitsPerPack,
+                    costPriceCents = cost,
+                    sellingPriceCents = price,
+                    stockQty = stock,
+                    reorderThreshold = reorder,
+                    isFavorite = fav,
+                    imagePath = imagePath,
+                    onSaved = { viewModel.popNextCustomStorePromotion() }
+                )
+            }
         )
     }
 
@@ -853,6 +994,40 @@ fun SariSariApp(viewModel: StoreViewModel) {
             onReplayOnboarding = viewModel::replayOnboarding,
             onClearAllData = viewModel::clearAllData,
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    val restoreCandidate = pendingRestoreBackup
+    if (restoreCandidate != null) {
+        val (fileName, jsonContent) = restoreCandidate
+        AlertDialog(
+            onDismissRequest = { pendingRestoreBackup = null },
+            title = { Text("Restore backup?") },
+            text = {
+                Text(
+                    "Restoring \"$fileName\" will replace all current products, sales, utang records, restock logs, and stocking list items. Consider saving a Backup JSON first."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRestoreBackup = null
+                        viewModel.restoreFromJsonString(jsonContent)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StoreTheme.semantics.danger,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_restore_backup_button")
+                ) {
+                    Text("Restore Backup")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreBackup = null }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }

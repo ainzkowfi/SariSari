@@ -9,6 +9,8 @@ import com.example.sarisari.data.local.entity.ProductEntity
 import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.data.local.entity.SaleEntity
 import com.example.sarisari.data.local.entity.SaleItemEntity
+import com.example.sarisari.data.local.entity.StockingListEntity
+import com.example.sarisari.data.local.entity.StockingListItemEntity
 import com.example.sarisari.data.local.entity.UtangPaymentEntity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,9 +34,11 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val saleItems = db.saleDao().getAllSaleItemsSnapshot()
         val payments = db.debtorDao().getAllPaymentsSnapshot()
         val restocks = db.restockDao().getAllSnapshot()
+        val stockingLists = db.stockingListDao().getAllListsSnapshot()
+        val stockingItems = db.stockingListDao().getAllSnapshot()
 
         val root = JSONObject().apply {
-            put("version", 9)
+            put("version", 11)
             put("exportedAt", System.currentTimeMillis())
             put("products", JSONArray().apply {
                 products.forEach { p ->
@@ -114,6 +118,32 @@ class JsonBackupManager(private val db: StoreDatabase) {
                     })
                 }
             })
+            put("stockingLists", JSONArray().apply {
+                stockingLists.forEach { list ->
+                    put(JSONObject().apply {
+                        put("id", list.id)
+                        put("createdAt", list.createdAt)
+                        put("updatedAt", list.updatedAt)
+                        put("completedAt", list.completedAt ?: JSONObject.NULL)
+                        put("isCompleted", list.isCompleted)
+                    })
+                }
+            })
+            put("stockingListItems", JSONArray().apply {
+                stockingItems.forEach { item ->
+                    put(JSONObject().apply {
+                        put("id", item.id)
+                        put("listId", item.listId)
+                        put("productId", item.productId ?: JSONObject.NULL)
+                        put("name", item.name)
+                        put("plannedQty", item.plannedQty)
+                        put("unitCostCents", item.unitCostCents)
+                        put("isPersonal", item.isPersonal)
+                        put("isChecked", item.isChecked)
+                        put("createdAt", item.createdAt)
+                    })
+                }
+            })
         }
         return root.toString(2)
     }
@@ -126,6 +156,8 @@ class JsonBackupManager(private val db: StoreDatabase) {
         val saleItems = mutableListOf<SaleItemEntity>()
         val payments = mutableListOf<UtangPaymentEntity>()
         val restocks = mutableListOf<RestockLogEntity>()
+        val stockingLists = mutableListOf<StockingListEntity>()
+        val stockingItems = mutableListOf<StockingListItemEntity>()
 
         root.optJSONArray("products")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -217,9 +249,77 @@ class JsonBackupManager(private val db: StoreDatabase) {
             }
         }
 
+        root.optJSONArray("stockingLists")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val now = System.currentTimeMillis()
+                stockingLists += StockingListEntity(
+                    id = o.getLong("id"),
+                    createdAt = o.optLong("createdAt", now),
+                    updatedAt = o.optLong("updatedAt", o.optLong("createdAt", now)),
+                    completedAt = if (o.isNull("completedAt") || !o.has("completedAt")) null else o.optLong("completedAt"),
+                    isCompleted = o.optBoolean("isCompleted", false)
+                )
+            }
+        }
+
+        val hasStockingLists = stockingLists.isNotEmpty()
+        root.optJSONArray("stockingListItems")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val unitCostCents = if (o.has("unitCostCents")) {
+                    o.optLong("unitCostCents", 0L)
+                } else {
+                    (o.optDouble("unitCost", 0.0) * 100.0).toLong()
+                }
+                val resolvedListId = if (o.has("listId") && !o.isNull("listId")) {
+                    o.optLong("listId", 1L)
+                } else {
+                    1L
+                }
+                stockingItems += StockingListItemEntity(
+                    id = o.getLong("id"),
+                    listId = resolvedListId,
+                    productId = if (o.isNull("productId") || !o.has("productId")) null else o.optLong("productId"),
+                    name = o.getString("name"),
+                    plannedQty = o.optInt("plannedQty", 1).coerceAtLeast(1),
+                    unitCostCents = unitCostCents.coerceAtLeast(0L),
+                    isPersonal = o.optBoolean("isPersonal", false),
+                    isChecked = o.optBoolean("isChecked", false),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+
+        // Backward compatibility for v10 backups that had items without parent stocking_lists rows
+        if (!hasStockingLists && stockingItems.isNotEmpty()) {
+            val minCreated = stockingItems.minOf { it.createdAt }
+            val maxCreated = stockingItems.maxOf { it.createdAt }
+            stockingLists += StockingListEntity(
+                id = 1L,
+                createdAt = minCreated,
+                updatedAt = maxCreated,
+                completedAt = null,
+                isCompleted = false
+            )
+        }
+        val validListIds = stockingLists.map { it.id }.toSet()
+        val validProductIds = products.map { it.id }.toSet()
+        val safeStockingItems = stockingItems
+            .filter { it.listId in validListIds }
+            .map { item ->
+                if (item.productId != null && item.productId !in validProductIds) {
+                    item.copy(productId = null)
+                } else {
+                    item
+                }
+            }
+
         // Legacy "returnLogs" array in older backups is intentionally ignored.
 
         db.withTransaction {
+            db.stockingListDao().deleteAll()
+            db.stockingListDao().deleteAllLists()
             db.saleDao().deleteAllSaleItems()
             db.restockDao().deleteAll()
             db.saleDao().deleteAllSales()
@@ -233,6 +333,8 @@ class JsonBackupManager(private val db: StoreDatabase) {
             if (saleItems.isNotEmpty()) db.saleDao().insertSaleItems(saleItems)
             if (payments.isNotEmpty()) db.debtorDao().insertAllPayments(payments)
             if (restocks.isNotEmpty()) db.restockDao().insertAll(restocks)
+            if (stockingLists.isNotEmpty()) db.stockingListDao().insertAllLists(stockingLists)
+            if (safeStockingItems.isNotEmpty()) db.stockingListDao().insertAll(safeStockingItems)
         }
 
         return RestoreSummary(

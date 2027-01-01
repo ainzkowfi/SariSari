@@ -41,7 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,6 +128,7 @@ fun CurrentSaleScreen(
     var tenderedText by remember { mutableStateOf("") }
     var debtorName by remember { mutableStateOf("") }
     var showDebtorPicker by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     val totalCents = remember(cartLines) { cartLines.sumOf { it.lineTotalCents } }
     val totalItems = remember(cartLines) { cartLines.sumOf { it.qty } }
@@ -241,10 +244,7 @@ fun CurrentSaleScreen(
                     }
                 }
                 TextButton(
-                    onClick = {
-                        onClear()
-                        onDismiss()
-                    },
+                    onClick = { showClearConfirm = true },
                     modifier = Modifier.testTag("clear_cart_button")
                 ) {
                     Text(
@@ -655,6 +655,39 @@ fun CurrentSaleScreen(
                 showDebtorPicker = false
             },
             onDismiss = { showDebtorPicker = false }
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear current sale?") },
+            text = {
+                Text(
+                    "This removes all $totalItems ${if (totalItems == 1) "item" else "items"} from the current cart."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        onClear()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StoreTheme.semantics.danger,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_cart_button")
+                ) {
+                    Text("Clear")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
