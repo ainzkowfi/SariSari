@@ -1,5 +1,8 @@
 package com.example.sarisari.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,15 +23,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
@@ -61,6 +67,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,13 +78,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,7 +117,6 @@ import com.example.sarisari.ui.sell.CurrentSaleScreen
 import com.example.sarisari.ui.sell.SellScreen
 import com.example.sarisari.ui.stock.StockScreen
 import com.example.sarisari.ui.utang.UtangScreen
-import com.example.ui.theme.AppHeaderWash
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -441,6 +450,22 @@ fun SariSariApp(viewModel: StoreViewModel) {
         displayedPendingUndo = pendingRemovedCartItem
     }
 
+    val hostView = LocalView.current
+    val useWhiteStatusBarIcons = !isCurrentSaleVisible
+    DisposableEffect(hostView, useWhiteStatusBarIcons) {
+        val window = hostView.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars ?: true
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = !useWhiteStatusBarIcons
+        }
+        onDispose {
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = previousLightStatusBars
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -493,7 +518,22 @@ fun SariSariApp(viewModel: StoreViewModel) {
         )
 
         Box(modifier = Modifier.fillMaxSize()) {
-            AppHeaderWash(modifier = Modifier.align(Alignment.TopCenter))
+            if (!useNavRail) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    StoreTheme.semantics.headerGradientStart,
+                                    StoreTheme.semantics.headerGradientEnd
+                                )
+                            )
+                        )
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -501,9 +541,7 @@ fun SariSariApp(viewModel: StoreViewModel) {
                         if (useNavRail) {
                             Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                         } else {
-                            Modifier
-                                .statusBarsPadding()
-                                .imePadding()
+                            Modifier.imePadding()
                         }
                     )
             ) {
@@ -1054,3 +1092,9 @@ private fun TabIconWithBadge(
 
 private fun tabOrder(route: String?): Int =
     StoreTab.entries.indexOfFirst { it.route == route }.takeIf { it >= 0 } ?: 0
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

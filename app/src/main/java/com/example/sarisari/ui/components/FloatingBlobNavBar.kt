@@ -12,9 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,10 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.theme.PrimaryCanvas
 import com.example.ui.theme.StoreTheme
 import kotlin.math.abs
@@ -73,7 +68,7 @@ data class FloatingNavItem(
 /**
  * Floating segmented bottom navigation bar with:
  * - Soft vertical bottom scrim gradient so scrolled items fade cleanly behind the pill
- * - Concise 1-word labels below icons inside the floating frosted pill
+ * - Icon-only navigation tabs with TalkBack labels preserved via semantics
  * - Physics-based dual-spring liquid blob indicator
  */
 @Composable
@@ -114,7 +109,7 @@ fun FloatingBlobNavBar(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
-                .height(68.dp)
+                .height(62.dp)
                 .shadow(
                     elevation = 14.dp,
                     shape = CircleShape,
@@ -241,60 +236,43 @@ fun FloatingBlobNavBar(
                             contentAlignment = Alignment.Center
                         ) {
                             val iconVector = if (isSelected) item.selectedIcon else item.unselectedIcon
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                if (item.badgeCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            ) {
-                                                Text(
-                                                    text = item.badgeCount.coerceAtMost(99).toString(),
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
+                            if (item.badgeCount > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ) {
+                                            Text(
+                                                text = item.badgeCount.coerceAtMost(99).toString(),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = iconVector,
-                                            contentDescription = null,
-                                            tint = itemTint,
-                                            modifier = Modifier
-                                                .size(21.dp)
-                                                .graphicsLayer {
-                                                    scaleX = iconScale
-                                                    scaleY = iconScale
-                                                }
-                                        )
                                     }
-                                } else {
+                                ) {
                                     Icon(
                                         imageVector = iconVector,
                                         contentDescription = null,
                                         tint = itemTint,
                                         modifier = Modifier
-                                            .size(21.dp)
+                                            .size(26.dp)
                                             .graphicsLayer {
                                                 scaleX = iconScale
                                                 scaleY = iconScale
                                             }
                                     )
                                 }
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = item.contentDescription,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        letterSpacing = 0.sp
-                                    ),
-                                    color = itemTint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            } else {
+                                Icon(
+                                    imageVector = iconVector,
+                                    contentDescription = null,
+                                    tint = itemTint,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
                                 )
                             }
                         }

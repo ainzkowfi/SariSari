@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +89,7 @@ import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.insights.HottestPeriod
 import com.example.sarisari.ui.insights.buildTopHottestProducts
 import com.example.sarisari.ui.onboarding.MascotMood
@@ -155,39 +155,21 @@ fun SellScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Spacer(Modifier.height(12.dp))
+            StoreTabHeader(
+                title = storeName,
+                settingsTestTag = "sell_settings_button",
+                onOpenSettings = onOpenSettings
+            )
 
-            // Clean store title header with Settings button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             ) {
-                Text(
-                    text = storeName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("sell_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Store settings and backup",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(14.dp))
 
             // Full-width search input
             OutlinedTextField(
@@ -367,6 +349,7 @@ fun SellScreen(
                         }
                     }
                 }
+            }
             }
         }
 

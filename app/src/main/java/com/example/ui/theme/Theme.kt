@@ -30,7 +30,9 @@ data class SariSariSemanticColors(
     val brandContainer: Color,
     val cardSubtle: Color,
     val headerWashTop: Color,
-    val headerWashMid: Color
+    val headerWashMid: Color,
+    val headerGradientStart: Color,
+    val headerGradientEnd: Color
 )
 
 private val LightSemanticColors = SariSariSemanticColors(
@@ -44,7 +46,9 @@ private val LightSemanticColors = SariSariSemanticColors(
     brandContainer = AccentTealSoft,
     cardSubtle = SecondaryStone,
     headerWashTop = HeaderWashTop,
-    headerWashMid = HeaderWashMid
+    headerWashMid = HeaderWashMid,
+    headerGradientStart = AccentTeal,
+    headerGradientEnd = AccentTealDeep
 )
 
 val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }

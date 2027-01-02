@@ -197,66 +197,75 @@ fun CurrentSaleScreen(
             .testTag("current_sale_screen")
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
+            modifier = Modifier.fillMaxSize()
         ) {
-            // ── Band 1: Fixed Top Bar (56dp) ────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // ── Band 1: Fixed Top Bar (56dp) on white surface ──────────────
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
                 ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("current_sale_back_button")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Sell",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("current_sale_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back to Sell",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "Current Sale",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = StoreTheme.semantics.cardSubtle
+                            ) {
+                                Text(
+                                    text = "$totalItems ${if (totalItems == 1) "item" else "items"}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.testTag("clear_cart_button")
+                        ) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StoreTheme.semantics.danger
+                            )
+                        }
                     }
-                    Text(
-                        text = "Current Sale",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = StoreTheme.semantics.cardSubtle
-                    ) {
-                        Text(
-                            text = "$totalItems ${if (totalItems == 1) "item" else "items"}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = { showClearConfirm = true },
-                    modifier = Modifier.testTag("clear_cart_button")
-                ) {
-                    Text(
-                        text = "Clear",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StoreTheme.semantics.danger
-                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
 
             // ── Band 2: Flexible Receipt Product List (weight(1f)) ──────────
             // Expands/scrolls within remaining space; never shifts Band 3 below.

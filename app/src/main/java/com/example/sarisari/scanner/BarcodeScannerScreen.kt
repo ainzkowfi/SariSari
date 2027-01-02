@@ -1,6 +1,9 @@
 package com.example.sarisari.scanner
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,11 +81,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.sarisari.data.local.entity.ProductEntity
 import kotlinx.coroutines.delay
@@ -128,6 +133,22 @@ fun BarcodeScannerOverlay(
     LaunchedEffect(scannedProduct?.id, scannedProduct?.stockQty) {
         if (scannedProduct != null && hasCameraPermission) {
             showManualEntry = false
+        }
+    }
+
+    val view = LocalView.current
+    val useWhiteStatusBarIcons = hasCameraPermission && !showManualEntry
+    DisposableEffect(view, useWhiteStatusBarIcons) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars ?: true
+        if (controller != null && useWhiteStatusBarIcons) {
+            controller.isAppearanceLightStatusBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = previousLightStatusBars
+            }
         }
     }
 
@@ -530,4 +551,10 @@ fun BarcodeScannerOverlay(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

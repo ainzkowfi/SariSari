@@ -15,6 +15,7 @@ val InkSecondary = Color(0xFF5A5750)
 
 // 10% Accent: subtle botanical sage-teal + soft top header wash
 val AccentTeal = Color(0xFF2B6E67)
+val AccentTealDeep = Color(0xFF1F544E)
 val AccentTealSoft = Color(0xFFE0ECE9)
 val HeaderWashTop = Color(0xFFD4E5E1)
 val HeaderWashMid = Color(0xFFE4ECE9)

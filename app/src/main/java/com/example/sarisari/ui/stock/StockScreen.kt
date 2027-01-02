@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -69,6 +68,7 @@ import com.example.sarisari.ui.components.AlphabetIndexRail
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.StoreTheme
@@ -131,43 +131,17 @@ fun StockScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            Spacer(Modifier.height(12.dp))
-
-            // Clean header with Settings button (add/scan actions live in the Stock FAB)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Stock",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${products.size} items · ${lowStockProducts.size} low",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (lowStockProducts.isNotEmpty()) {
-                            StoreTheme.semantics.warning
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("stock_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Store settings and backup",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            StoreTabHeader(
+                title = "Stock",
+                subtitle = "${products.size} items · ${lowStockProducts.size} low",
+                subtitleColor = if (lowStockProducts.isNotEmpty()) {
+                    StoreTheme.semantics.warningContainer
+                } else {
+                    Color.White.copy(alpha = 0.85f)
+                },
+                settingsTestTag = "stock_settings_button",
+                onOpenSettings = onOpenSettings
+            )
 
             Spacer(Modifier.height(14.dp))
 

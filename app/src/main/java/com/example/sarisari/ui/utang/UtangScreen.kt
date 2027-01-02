@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditScore
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -89,6 +88,7 @@ import com.example.sarisari.ui.components.PosNumericKeypad
 import com.example.sarisari.ui.components.QuickKeyAction
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
+import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.components.SummaryAmountCard
 import com.example.sarisari.ui.components.applyKeypadDigit
 import com.example.sarisari.ui.components.buildPaymentQuickKeys
@@ -150,42 +150,22 @@ fun UtangScreen(
     val paidFiltered = remember(filtered) { filtered.filter { it.isPaidOff } }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
+        modifier = modifier.fillMaxSize()
     ) {
-        Spacer(Modifier.height(12.dp))
+        StoreTabHeader(
+            title = "Utang",
+            subtitle = "$unpaidCount unpaid account${if (unpaidCount == 1) "" else "s"}",
+            settingsTestTag = "utang_settings_button",
+            onOpenSettings = onOpenSettings
+        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Utang",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "$unpaidCount unpaid account${if (unpaidCount == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("utang_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Store settings and backup",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(12.dp))
 
         HigCard(
             modifier = Modifier
@@ -355,6 +335,7 @@ fun UtangScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -658,12 +639,12 @@ private fun DebtorDetailSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(MaterialTheme.colorScheme.surface)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
+                            .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.72f))
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -710,18 +691,24 @@ private fun DebtorDetailSheet(
                             ) {
                                 timelineGroups.forEach { group ->
                                     item(key = "date_${group.dateLabel}") {
-                                        Text(
-                                            text = group.dateLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.3.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.38f))
-                                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                                        )
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = group.dateLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 0.3.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.45f))
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                            )
+                                            HorizontalDivider(
+                                                thickness = 0.5.dp,
+                                                color = StoreTheme.semantics.divider
+                                            )
+                                        }
                                     }
                                     items(
                                         items = group.events,
@@ -730,7 +717,7 @@ private fun DebtorDetailSheet(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(MaterialTheme.colorScheme.background)
+                                                .background(MaterialTheme.colorScheme.surface)
                                         ) {
                                             when (event) {
                                                 is LedgerTimelineEvent.UtangCharge -> {
@@ -764,7 +751,7 @@ private fun DebtorDetailSheet(
                                         .height(22.dp)
                                         .background(
                                             Brush.verticalGradient(
-                                                listOf(Color.Transparent, MaterialTheme.colorScheme.background)
+                                                listOf(Color.Transparent, MaterialTheme.colorScheme.surface)
                                             )
                                         )
                                 )

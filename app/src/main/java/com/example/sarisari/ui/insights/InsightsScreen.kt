@@ -10,21 +10,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.sarisari.ui.DailySalesGroup
 import com.example.sarisari.ui.components.StatCard
+import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.ui.theme.KpiValueStyle
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
@@ -64,36 +60,23 @@ fun InsightsScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomNavInset + 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier.fillMaxSize()
     ) {
-        // Header row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Insights",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("insights_settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Store settings and backup",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        StoreTabHeader(
+            title = "Insights",
+            settingsTestTag = "insights_settings_button",
+            onOpenSettings = onOpenSettings
+        )
 
-        // Hero Daily Sales card with 7-day sparkline
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomNavInset + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Hero Daily Sales card with 7-day sparkline
         DailySalesHeroCard(
             dailySalesCents = dailySalesCents,
             todayGroup = todayGroup,
@@ -150,6 +133,7 @@ fun InsightsScreen(
             dailySalesGroups = dailySalesGroups,
             modifier = Modifier.fillMaxWidth()
         )
+        }
     }
 }
 
