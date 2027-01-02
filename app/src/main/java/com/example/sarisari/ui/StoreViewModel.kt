@@ -224,7 +224,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         repository.stockingLists,
         repository.stockingListItems
     ) { lists, items ->
-        groupStockingHistory(lists, items)
+        groupStockingHistory(lists, items).filter { it.items.isNotEmpty() }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val stockingListItems: StateFlow<List<StockingListItemEntity>> = repository.stockingListItems
@@ -244,8 +244,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         stockingListHistories,
         _selectedStockingListId
     ) { lowStock, histories, selectedId ->
-        val selectedEntry = selectedId?.let { id -> histories.find { it.list.id == id } }
+        val selectedEntry = selectedId?.takeIf { it > 0L }?.let { id -> histories.find { it.list.id == id } }
         val activeItems = when {
+            selectedId == 0L -> emptyList()
             selectedEntry == null -> histories.filter { !it.list.isCompleted }.flatMap { it.items }
             selectedEntry.list.isCompleted -> emptyList()
             else -> selectedEntry.items
@@ -630,6 +631,27 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setCartQty(product: ProductEntity, targetQty: Int) {
+        val latest = allProducts.value.firstOrNull { it.id == product.id } ?: product
+        if (targetQty <= 0) {
+            _cartMap.value = _cartMap.value.toMutableMap().apply {
+                remove(latest.id)
+            }
+            return
+        }
+        if (latest.stockQty <= 0) {
+            _toastMessage.tryEmit("${latest.name} is out of stock")
+            return
+        }
+        val clamped = targetQty.coerceAtMost(latest.stockQty)
+        if (targetQty > latest.stockQty) {
+            _toastMessage.tryEmit("Only ${latest.stockQty} left for ${latest.name}")
+        }
+        _cartMap.value = _cartMap.value.toMutableMap().apply {
+            this[latest.id] = clamped
+        }
+    }
+
     fun removeFromCart(productId: Long) {
         val qty = _cartMap.value[productId] ?: return
         val product = allProducts.value.firstOrNull { it.id == productId }
@@ -952,13 +974,14 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeStockingListEntry() {
         _selectedStockingListId.value = null
+        viewModelScope.launch {
+            repository.deleteEmptyStockingLists()
+        }
     }
 
     fun startNewStockingList() {
-        viewModelScope.launch {
-            val newId = repository.createStockingList()
-            _selectedStockingListId.value = newId
-        }
+        // Defer creating a database row until the user actually adds the first item
+        _selectedStockingListId.value = 0L
     }
 
     fun duplicateStockingListAsNew(sourceListId: Long) {
@@ -992,7 +1015,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (targetListId != listId) {
                 _selectedStockingListId.value = targetListId
-                _toastMessage.tryEmit("Started new list · Added ${product.name}")
+                val message = if (listId == 0L) {
+                    "Added ${product.name} to list"
+                } else {
+                    "Started new list · Added ${product.name}"
+                }
+                _toastMessage.tryEmit(message)
             } else if (incremented) {
                 _toastMessage.tryEmit("Updated qty for ${product.name}")
             } else {
@@ -1018,7 +1046,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (targetListId != listId) {
                 _selectedStockingListId.value = targetListId
-                _toastMessage.tryEmit("Started new list · Added \"$cleaned\"")
+                val message = if (listId == 0L) {
+                    "Added \"$cleaned\" to list"
+                } else {
+                    "Started new list · Added \"$cleaned\""
+                }
+                _toastMessage.tryEmit(message)
             } else {
                 _toastMessage.tryEmit("Added \"$cleaned\" to list")
             }
@@ -1064,7 +1097,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             val targetListId = repository.deleteStockingItem(item)
             if (targetListId != item.listId) {
                 _selectedStockingListId.value = targetListId
-                _toastMessage.tryEmit("Started new stocking list from history")
+                if (targetListId > 0L) {
+                    _toastMessage.tryEmit("Started new stocking list from history")
+                }
             }
         }
     }

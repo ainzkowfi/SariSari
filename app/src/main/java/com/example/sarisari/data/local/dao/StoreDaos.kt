@@ -313,6 +313,12 @@ interface StockingListDao {
     @Query("SELECT COUNT(*) FROM stocking_list_items WHERE listId = :listId AND isChecked = 0 AND isPersonal = 0")
     suspend fun countUncheckedInList(listId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM stocking_list_items WHERE listId = :listId")
+    suspend fun countAllItemsInList(listId: Long): Int
+
+    @Query("DELETE FROM stocking_lists WHERE id NOT IN (SELECT DISTINCT listId FROM stocking_list_items)")
+    suspend fun deleteEmptyLists()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: StockingListItemEntity): Long
 

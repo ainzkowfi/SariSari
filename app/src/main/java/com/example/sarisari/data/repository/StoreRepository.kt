@@ -429,17 +429,33 @@ class StoreRepository(private val db: StoreDatabase) {
         return db.withTransaction {
             val list = stockingListDao.getListById(item.listId)
             if (list != null && list.isCompleted) {
-                val (newListId, mapping) = cloneListForEdit(list.id, now)
-                mapping[item.id]?.let { cloned ->
-                    stockingListDao.deleteById(cloned.id)
+                val sourceItems = stockingListDao.getItemsForList(list.id)
+                val remaining = sourceItems.filter { it.id != item.id }
+                if (remaining.isEmpty()) {
+                    0L
+                } else {
+                    val (newListId, mapping) = cloneListForEdit(list.id, now)
+                    mapping[item.id]?.let { cloned ->
+                        stockingListDao.deleteById(cloned.id)
+                    }
+                    newListId
                 }
-                newListId
             } else {
                 stockingListDao.deleteById(item.id)
-                stockingListDao.touchListUpdatedAt(item.listId, now)
-                item.listId
+                val remainingCount = stockingListDao.countAllItemsInList(item.listId)
+                if (remainingCount == 0) {
+                    stockingListDao.deleteListById(item.listId)
+                    0L
+                } else {
+                    stockingListDao.touchListUpdatedAt(item.listId, now)
+                    item.listId
+                }
             }
         }
+    }
+
+    suspend fun deleteEmptyStockingLists() {
+        stockingListDao.deleteEmptyLists()
     }
 
     suspend fun commitCheckedStockingItems(listId: Long): StockingCommitSummary =

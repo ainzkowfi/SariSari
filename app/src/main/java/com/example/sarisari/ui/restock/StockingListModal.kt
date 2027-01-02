@@ -118,9 +118,10 @@ fun StockingListModal(
     var pendingDeleteList by remember { mutableStateOf<StockingListWithItems?>(null) }
 
     val selectedEntry = remember(histories, selectedListId) {
-        selectedListId?.let { id -> histories.find { it.list.id == id } }
+        selectedListId?.takeIf { it > 0L }?.let { id -> histories.find { it.list.id == id } }
     }
-    val isViewingEntry = selectedEntry != null
+    val isNewDraft = selectedListId == 0L
+    val isViewingEntry = isNewDraft || selectedEntry != null
 
     LaunchedEffect(selectedListId) {
         query = ""
@@ -178,7 +179,7 @@ fun StockingListModal(
                     .clickable(enabled = false) {}
                     .testTag("stocking_list_modal")
             ) {
-                if (selectedEntry == null) {
+                if (!isViewingEntry) {
                     StockingHistoryView(
                         histories = histories,
                         onOpenEntry = onOpenEntry,
@@ -187,11 +188,16 @@ fun StockingListModal(
                         onDismiss = onDismiss
                     )
                 } else {
-                    val isCompletedEntry = selectedEntry.list.isCompleted
-                    val items = selectedEntry.items
+                    val activeListId = selectedEntry?.list?.id ?: 0L
+                    val isCompletedEntry = selectedEntry?.list?.isCompleted == true
+                    val items = selectedEntry?.items.orEmpty()
                     val subtotals = remember(items) { computeStockingSubtotals(items) }
-                    val formattedTimestamp = remember(selectedEntry.displayTimestampMillis) {
-                        formatFullStockingTimestamp(selectedEntry.displayTimestampMillis)
+                    val formattedTimestamp = remember(selectedEntry?.displayTimestampMillis, isNewDraft) {
+                        if (selectedEntry != null) {
+                            formatFullStockingTimestamp(selectedEntry.displayTimestampMillis)
+                        } else {
+                            "New list · Saves when you add an item"
+                        }
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -259,7 +265,7 @@ fun StockingListModal(
                                 onDone = {
                                     val trimmed = query.trim()
                                     if (trimmed.isNotEmpty()) {
-                                        onAddCustom(selectedEntry.list.id, trimmed)
+                                        onAddCustom(activeListId, trimmed)
                                         query = ""
                                         focusManager.clearFocus()
                                     }
@@ -289,7 +295,7 @@ fun StockingListModal(
                                     item(key = "low_stock_strip") {
                                         SuggestedLowStockStrip(
                                             products = suggestedLowStock,
-                                            onAdd = { product -> onAddProduct(selectedEntry.list.id, product) }
+                                            onAdd = { product -> onAddProduct(activeListId, product) }
                                         )
                                     }
                                 }
@@ -334,12 +340,12 @@ fun StockingListModal(
                                     matches = fuzzyMatches,
                                     lowStockThreshold = lowStockThreshold,
                                     onSelectProduct = { product ->
-                                        onAddProduct(selectedEntry.list.id, product)
+                                        onAddProduct(activeListId, product)
                                         query = ""
                                         focusManager.clearFocus()
                                     },
                                     onAddCustom = {
-                                        onAddCustom(selectedEntry.list.id, query.trim())
+                                        onAddCustom(activeListId, query.trim())
                                         query = ""
                                         focusManager.clearFocus()
                                     }
@@ -348,16 +354,16 @@ fun StockingListModal(
                         }
 
                         DashedTicketDivider(color = StoreTheme.semantics.divider)
-                        if (isCompletedEntry) {
+                        if (isCompletedEntry && selectedEntry != null) {
                             CompletedEntryFooter(
                                 totalCents = selectedEntry.totalEstimateCents,
-                                onReuseAsNew = { onDuplicateAsNew(selectedEntry.list.id) }
+                                onReuseAsNew = { onDuplicateAsNew(activeListId) }
                             )
                         } else {
                             StockingSummaryFooter(
                                 restockEstCents = subtotals.checkedTotalCents,
                                 checkedCount = subtotals.checkedCount,
-                                onCommit = { onCommitChecked(selectedEntry.list.id) }
+                                onCommit = { onCommitChecked(activeListId) }
                             )
                         }
                     }

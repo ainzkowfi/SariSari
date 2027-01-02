@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -34,12 +35,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,7 +95,6 @@ import com.example.sarisari.ui.components.MaxKeypadCents
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.PhilippineDenominationsCents
 import com.example.sarisari.ui.components.PosNumericKeypad
-import com.example.sarisari.ui.components.QtyStepper
 import com.example.sarisari.ui.components.QuickKeyAction
 import com.example.sarisari.ui.components.SummaryAmountCard
 import com.example.sarisari.ui.components.applyKeypadDigit
@@ -264,114 +266,83 @@ fun CurrentSaleScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "ITEM",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "QTY · LINE TOTAL",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
-
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            if (cartLines.isEmpty()) {
+                if (cartLines.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ShoppingBag,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Item removed",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Tap Undo above to restore it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("current_sale_receipt_list")
+                    ) {
+                        itemsIndexed(cartLines, key = { _, line -> line.product.id }) { index, line ->
+                            SafeSwipeToDeleteRow(
+                                onRemove = { onRemove(line.product.id) },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .testTag("receipt_item_swipe_${line.product.id}")
+                            ) {
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 24.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.background)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ShoppingBag,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                        modifier = Modifier.size(34.dp)
+                                    ReceiptLineRow(
+                                        line = line,
+                                        onDecrement = { onDecrement(line.product.id) },
+                                        onIncrement = { onIncrement(line.product) },
+                                        onRemove = { onRemove(line.product.id) }
                                     )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = "Item removed",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = "Tap Undo above to restore it",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            } else {
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(bottom = 12.dp),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("current_sale_receipt_list")
-                                ) {
-                                    items(cartLines, key = { it.product.id }) { line ->
-                                        SafeSwipeToDeleteRow(
-                                            onRemove = { onRemove(line.product.id) },
-                                            modifier = Modifier
-                                                .animateItem()
-                                                .testTag("receipt_item_swipe_${line.product.id}")
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .background(MaterialTheme.colorScheme.surface)
-                                            ) {
-                                                ReceiptLineRow(
-                                                    line = line,
-                                                    onDecrement = { onDecrement(line.product.id) },
-                                                    onIncrement = { onIncrement(line.product) }
-                                                )
-                                                HorizontalDivider(
-                                                    thickness = 0.5.dp,
-                                                    color = StoreTheme.semantics.divider,
-                                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                                )
-                                            }
-                                        }
+                                    if (index < cartLines.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = StoreTheme.semantics.divider,
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        )
                                     }
-                                }
-
-                                if (canScrollMore) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .height(22.dp)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, MaterialTheme.colorScheme.surface)
-                                                )
-                                            )
-                                    )
                                 }
                             }
                         }
+                    }
+
+                    if (canScrollMore) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, MaterialTheme.colorScheme.background)
+                                    )
+                                )
+                        )
                     }
                 }
 
@@ -696,77 +667,158 @@ fun CurrentSaleScreen(
 private fun ReceiptLineRow(
     line: CartLine,
     onDecrement: () -> Unit,
-    onIncrement: () -> Unit
+    onIncrement: () -> Unit,
+    onRemove: () -> Unit
 ) {
     val atStockLimit = line.qty >= line.product.stockQty
     val isOverStock = line.product.stockQty <= 0 || line.qty > line.product.stockQty
-    val unitPriceNote = when {
+    val canDecrement = line.qty > 1
+    val canIncrement = line.product.stockQty > 0 && line.qty < line.product.stockQty
+
+    val subtitleText = when {
         line.product.stockQty <= 0 -> "Out of stock"
         isOverStock -> "Only ${line.product.stockQty} left"
-        atStockLimit -> "${line.product.sellingPriceCents.toPesoString()} / pc · Max"
-        else -> "${line.product.sellingPriceCents.toPesoString()} / pc"
+        atStockLimit -> "${line.product.stockQty} in stock · Max"
+        else -> "${line.product.stockQty} in stock"
     }
-    val unitPriceColor = when {
+    val subtitleColor = when {
         isOverStock -> StoreTheme.semantics.danger
         atStockLimit -> StoreTheme.semantics.warning
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .padding(start = 12.dp, end = 4.dp)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag("cart_item_${line.product.id}")
     ) {
+        // Line 1: Product name + stock subtitle on left, Line Total on right
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .padding(top = 6.dp, end = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(vertical = 2.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+            ) {
+                Text(
+                    text = line.product.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             Text(
-                text = line.product.name,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(10.dp))
-            MoneyText(
-                cents = line.lineTotalCents,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold
+                text = line.lineTotalCents.toPesoString(),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
                 ),
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
         }
 
+        // Line 2 (slim): compact [- qty +] stepper, @ ₱X.XX chip, remove icon
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .padding(top = 4.dp)
         ) {
-            Text(
-                text = unitPriceNote,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = unitPriceColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            QtyStepper(
-                qty = line.qty,
-                onDecrement = onDecrement,
-                onIncrement = onIncrement,
-                maxValue = line.product.stockQty.coerceAtLeast(0)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(
+                        color = StoreTheme.semantics.cardSubtle,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clickable(enabled = canDecrement, onClick = onDecrement)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("cart_qty_minus_${line.product.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = "Decrease quantity",
+                        tint = if (canDecrement) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = "${line.qty}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clickable(enabled = canIncrement, onClick = onIncrement)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("cart_qty_plus_${line.product.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Increase quantity",
+                        tint = if (canIncrement) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Transparent,
+                border = BorderStroke(0.5.dp, StoreTheme.semantics.divider)
+            ) {
+                Text(
+                    text = "@ ${line.product.sellingPriceCents.toPesoString()}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clickable(onClick = onRemove)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("cart_remove_${line.product.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Remove ${line.product.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

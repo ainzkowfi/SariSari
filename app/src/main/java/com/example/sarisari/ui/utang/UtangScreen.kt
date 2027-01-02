@@ -1,22 +1,22 @@
 package com.example.sarisari.ui.utang
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,14 +59,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -84,7 +88,6 @@ import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.PosNumericKeypad
 import com.example.sarisari.ui.components.QuickKeyAction
 import com.example.sarisari.ui.components.SectionHeader
-import com.example.sarisari.ui.components.StatCard
 import com.example.sarisari.ui.components.StatusBadge
 import com.example.sarisari.ui.components.SummaryAmountCard
 import com.example.sarisari.ui.components.applyKeypadDigit
@@ -92,6 +95,7 @@ import com.example.sarisari.ui.components.buildPaymentQuickKeys
 import com.example.sarisari.ui.components.formatCentsForKeypad
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
+import com.example.ui.theme.KpiValueStyle
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -183,30 +187,46 @@ fun UtangScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        HigCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("utang_summary_card")
         ) {
-            StatCard(
-                label = "Total Unpaid",
-                cents = totalUnpaidCents,
-                subtitle = "$unpaidCount active account${if (unpaidCount == 1) "" else "s"}",
-                accentColor = if (totalUnpaidCents > 0L) StoreTheme.semantics.warning else StoreTheme.semantics.profit,
-                icon = Icons.Rounded.ReceiptLong,
-                iconTint = StoreTheme.semantics.warning,
-                iconBackground = StoreTheme.semantics.warningContainer,
-                modifier = Modifier.weight(1f)
-            )
-            StatCard(
-                label = "Total Collected",
-                cents = debtorLedgers.sumOf { it.totalPaidCents },
-                subtitle = "All repayments",
-                accentColor = StoreTheme.semantics.profit,
-                icon = Icons.Rounded.CreditScore,
-                iconTint = StoreTheme.semantics.profit,
-                iconBackground = StoreTheme.semantics.profitContainer,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                UtangSummaryHalf(
+                    label = "Total Unpaid",
+                    cents = totalUnpaidCents,
+                    subtitle = "$unpaidCount active account${if (unpaidCount == 1) "" else "s"}",
+                    accentColor = if (totalUnpaidCents > 0L) StoreTheme.semantics.warning else StoreTheme.semantics.profit,
+                    icon = Icons.Rounded.ReceiptLong,
+                    iconTint = StoreTheme.semantics.warning,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                Box(
+                    modifier = Modifier
+                        .width(0.5.dp)
+                        .fillMaxHeight(0.80f)
+                        .background(StoreTheme.semantics.divider)
+                )
+                UtangSummaryHalf(
+                    label = "Total Collected",
+                    cents = debtorLedgers.sumOf { it.totalPaidCents },
+                    subtitle = "All repayments",
+                    accentColor = StoreTheme.semantics.profit,
+                    icon = Icons.Rounded.CreditScore,
+                    iconTint = StoreTheme.semantics.profit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -562,13 +582,11 @@ private fun DebtorDetailSheet(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.background
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val maxSheetHeight = maxHeight * 0.90f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.90f)
+        ) {
                 // ── Band 1: Pinned Header (Name, Total/Paid, Balance, Close) ──
                 Row(
                     modifier = Modifier
@@ -635,117 +653,121 @@ private fun DebtorDetailSheet(
 
                 HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
 
-                // ── Band 2: Framed Scrollable Utang / Bayad Ledger ────────────
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
+                // ── Band 2: Full-width Scrollable Utang / Bayad Ledger ────────
+                Column(
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ENTRY ($totalTransactions)",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "AMOUNT",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
+
+                    if (timelineGroups.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.55f))
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 20.dp, vertical = 28.dp)
                         ) {
                             Text(
-                                text = "ENTRY ($totalTransactions)",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "AMOUNT",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                                text = "No utang or bayad entries yet.",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
-
-                        if (timelineGroups.isEmpty()) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(bottom = 8.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 28.dp)
+                                    .fillMaxSize()
+                                    .testTag("utang_ledger_list")
                             ) {
-                                Text(
-                                    text = "No utang or bayad entries yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(bottom = 8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("utang_ledger_list")
-                                ) {
-                                    timelineGroups.forEach { group ->
-                                        item(key = "date_${group.dateLabel}") {
-                                            Text(
-                                                text = group.dateLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    letterSpacing = 0.3.sp
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.38f))
-                                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                                            )
-                                        }
-                                        items(
-                                            items = group.events,
-                                            key = { it.key }
-                                        ) { event ->
-                                            Column(modifier = Modifier.fillMaxWidth()) {
-                                                when (event) {
-                                                    is LedgerTimelineEvent.UtangCharge -> {
-                                                        UtangLedgerRow(
-                                                            entry = event.entry,
-                                                            timeText = timeOnlyFmt.format(Date(event.timestamp))
-                                                        )
-                                                    }
-                                                    is LedgerTimelineEvent.Payment -> {
-                                                        PaymentLedgerRow(
-                                                            payment = event.payment,
-                                                            timeText = timeOnlyFmt.format(Date(event.timestamp))
-                                                        )
-                                                    }
+                                timelineGroups.forEach { group ->
+                                    item(key = "date_${group.dateLabel}") {
+                                        Text(
+                                            text = group.dateLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.3.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(StoreTheme.semantics.cardSubtle.copy(alpha = 0.38f))
+                                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                    items(
+                                        items = group.events,
+                                        key = { it.key }
+                                    ) { event ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(MaterialTheme.colorScheme.background)
+                                        ) {
+                                            when (event) {
+                                                is LedgerTimelineEvent.UtangCharge -> {
+                                                    UtangLedgerRow(
+                                                        entry = event.entry,
+                                                        timeText = timeOnlyFmt.format(Date(event.timestamp))
+                                                    )
                                                 }
-                                                HorizontalDivider(
-                                                    thickness = 0.5.dp,
-                                                    color = StoreTheme.semantics.divider,
-                                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                                )
+                                                is LedgerTimelineEvent.Payment -> {
+                                                    PaymentLedgerRow(
+                                                        payment = event.payment,
+                                                        timeText = timeOnlyFmt.format(Date(event.timestamp))
+                                                    )
+                                                }
                                             }
+                                            HorizontalDivider(
+                                                thickness = 0.5.dp,
+                                                color = StoreTheme.semantics.divider,
+                                                modifier = Modifier.padding(horizontal = 14.dp)
+                                            )
                                         }
                                     }
                                 }
+                            }
 
-                                if (canScrollMore) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .height(22.dp)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, MaterialTheme.colorScheme.surface)
-                                                )
+                            if (canScrollMore) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, MaterialTheme.colorScheme.background)
                                             )
-                                    )
-                                }
+                                        )
+                                )
                             }
                         }
                     }
@@ -934,7 +956,6 @@ private fun DebtorDetailSheet(
             }
         }
     }
-}
 
 private fun formatCleanPeso(cents: Long): String =
     if (cents % 100L == 0L) "₱${"%,d".format(cents / 100L)}" else cents.toPesoString()
@@ -1178,6 +1199,62 @@ private fun PaymentLedgerRow(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun UtangSummaryHalf(
+    label: String,
+    cents: Long,
+    subtitle: String,
+    accentColor: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint.copy(alpha = 0.11f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 10.dp, y = 10.dp)
+                .size(78.dp)
+                .rotate(-18f)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            MoneyText(
+                cents = cents,
+                style = KpiValueStyle,
+                color = accentColor
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

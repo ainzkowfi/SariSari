@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,28 +64,22 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.sarisari.data.local.dto.toPesoString
 import com.example.sarisari.data.local.entity.ProductEntity
-import com.example.sarisari.data.local.entity.RestockLogEntity
 import com.example.sarisari.ui.StockFilter
 import com.example.sarisari.ui.components.AlphabetIndexRail
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.HigCard
-import com.example.sarisari.ui.components.MoneyText
-import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.StoreTheme
 import kotlinx.coroutines.launch
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
 fun StockScreen(
     products: List<ProductEntity>,
     lowStockProducts: List<ProductEntity>,
-    recentRestocks: List<RestockLogEntity>,
     searchQuery: String,
     activeFilter: StockFilter,
     onSearchChange: (String) -> Unit,
@@ -98,8 +91,6 @@ fun StockScreen(
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
-    val productMap = remember(products) { products.associateBy { it.id } }
-    val timeFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -323,52 +314,6 @@ fun StockScreen(
                                 onEdit = { onEditProduct(product) },
                                 onToggleFavorite = { onToggleFavorite(product) }
                             )
-                        }
-
-                    if (recentRestocks.isNotEmpty() && (activeFilter == StockFilter.ALL || activeFilter == StockFilter.TO_BUY)) {
-                        item {
-                            Spacer(Modifier.height(6.dp))
-                            SectionHeader(title = "Recent Restocks")
-                        }
-                        item {
-                            HigCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    recentRestocks.take(8).forEachIndexed { idx, log ->
-                                        val prodName = productMap[log.productId]?.name ?: "Item #${log.productId}"
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = prodName,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "+${log.qtyAdded} added · ${timeFmt.format(Date(log.timestamp))}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            Spacer(Modifier.width(12.dp))
-                                            MoneyText(
-                                                cents = -log.totalCostCents,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        if (idx < recentRestocks.take(8).lastIndex) {
-                                            HorizontalDivider(thickness = 0.5.dp, color = StoreTheme.semantics.divider)
-                                        }
-                                    }
-                                }
-                                }
-                            }
                         }
                     }
 

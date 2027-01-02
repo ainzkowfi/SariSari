@@ -6,7 +6,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
@@ -67,8 +71,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -101,6 +108,8 @@ fun SellScreen(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onAddToCart: (ProductEntity) -> Unit,
+    onDecrementFromCart: (Long) -> Unit = {},
+    onSetCartQty: (ProductEntity, Int) -> Unit = { _, _ -> },
     onOpenCurrentSale: () -> Unit,
     onSetFavorite: (Long, Boolean) -> Unit,
     onOpenAddProduct: () -> Unit,
@@ -110,6 +119,7 @@ fun SellScreen(
     modifier: Modifier = Modifier
 ) {
     var showQuickTapSheet by remember { mutableStateOf(false) }
+    var qtyDialogProduct by remember { mutableStateOf<ProductEntity?>(null) }
 
     val cartQtyById = remember(cartLines) {
         cartLines.associate { it.product.id to it.qty }
@@ -239,7 +249,9 @@ fun SellScreen(
                             qtyInCart = cartQtyById[product.id] ?: 0,
                             lowStockThreshold = lowStockThreshold,
                             tileTestTag = "top_selling_tile_${product.id}",
-                            onTap = { onAddToCart(product) }
+                            onTap = { onAddToCart(product) },
+                            onDecrement = { onDecrementFromCart(product.id) },
+                            onOpenQtyEditor = { qtyDialogProduct = product }
                         )
                     }
 
@@ -278,7 +290,9 @@ fun SellScreen(
                                 product = product,
                                 qtyInCart = cartQtyById[product.id] ?: 0,
                                 lowStockThreshold = lowStockThreshold,
-                                onTap = { onAddToCart(product) }
+                                onTap = { onAddToCart(product) },
+                                onDecrement = { onDecrementFromCart(product.id) },
+                                onOpenQtyEditor = { qtyDialogProduct = product }
                             )
                         }
                     }
@@ -346,7 +360,9 @@ fun SellScreen(
                                 product = product,
                                 qtyInCart = cartQtyById[product.id] ?: 0,
                                 lowStockThreshold = lowStockThreshold,
-                                onTap = { onAddToCart(product) }
+                                onTap = { onAddToCart(product) },
+                                onDecrement = { onDecrementFromCart(product.id) },
+                                onOpenQtyEditor = { qtyDialogProduct = product }
                             )
                         }
                     }
@@ -421,20 +437,41 @@ fun SellScreen(
             onDismiss = { showQuickTapSheet = false }
         )
     }
+
+    qtyDialogProduct?.let { selected ->
+        val latest = products.firstOrNull { it.id == selected.id } ?: selected
+        QuickQtyDialog(
+            product = latest,
+            currentQty = cartQtyById[latest.id] ?: 0,
+            onApplyQty = { qty ->
+                onSetCartQty(latest, qty)
+                qtyDialogProduct = null
+            },
+            onRemove = {
+                onSetCartQty(latest, 0)
+                qtyDialogProduct = null
+            },
+            onDismiss = { qtyDialogProduct = null }
+        )
+    }
 }
 
 /**
  * Uniform fixed-height photo tile + constant border width prevents jagged rows and
  * eliminates any layout jump when tapping a product to add it to cart (qty 0 -> 1).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickTapProductCard(
     product: ProductEntity,
     qtyInCart: Int,
     lowStockThreshold: Int = 5,
     tileTestTag: String = "product_tile_${product.id}",
-    onTap: () -> Unit
+    onTap: () -> Unit,
+    onDecrement: () -> Unit,
+    onOpenQtyEditor: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val isLow = product.stockQty <= lowStockThreshold
     val isOut = product.stockQty <= 0
     val imageFile = remember(product.imagePath) {
@@ -442,10 +479,10 @@ private fun QuickTapProductCard(
     }
     var imageFailed by remember(product.imagePath) { mutableStateOf(false) }
     val showPhoto = imageFile != null && !imageFailed
+    val cardShape = RoundedCornerShape(18.dp)
 
     Surface(
-        onClick = onTap,
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
         color = when {
             isOut && !showPhoto -> StoreTheme.semantics.dangerContainer
             else -> StoreTheme.semantics.cardSubtle
@@ -461,13 +498,24 @@ private fun QuickTapProductCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(164.dp)
+            .clip(cardShape)
             .testTag(tileTestTag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Dimmed product card content wrapper when out of stock
+            // Dimmed product card content wrapper (handles tap +1 and long-press quick qty edit)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = onTap,
+                        onLongClick = {
+                            if (!isOut) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenQtyEditor()
+                            }
+                        }
+                    )
                     .alpha(if (isOut) 0.45f else 1f)
             ) {
                 // Layer 1: Full-bleed product photo OR centered generalized product icon placeholder
@@ -575,8 +623,8 @@ private fun QuickTapProductCard(
 
 
 
-            // Layer 5a: Floating top-left low-stock status pill
-            if (!isOut && isLow) {
+            // Layer 5a: Floating top-left low-stock pill (hidden while in cart so it never collides with −)
+            if (!isOut && isLow && qtyInCart == 0) {
                 StatusBadge(
                     text = "LOW",
                     containerColor = StoreTheme.semantics.warningContainer,
@@ -587,24 +635,81 @@ private fun QuickTapProductCard(
                 )
             }
 
-            // Layer 5b: Floating top-right cart quantity badge
+            // Layer 5b: Floating top-left decrement button and top-right tappable qty badge when in cart
             if (qtyInCart > 0) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
-                    shadowElevation = 2.dp,
+                Box(
+                    contentAlignment = Alignment.TopStart,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(48.dp)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onDecrement
+                        )
+                        .testTag("product_tile_minus_${product.id}")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            width = 1.5.dp,
+                            color = if (qtyInCart == 1) {
+                                StoreTheme.semantics.danger.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            }
+                        ),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = if (qtyInCart == 1) {
+                                    "Remove ${product.name} from cart"
+                                } else {
+                                    "Decrease ${product.name} quantity"
+                                },
+                                tint = if (qtyInCart == 1) {
+                                    StoreTheme.semantics.danger
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.TopEnd,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(10.dp)
-                        .size(26.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = qtyInCart.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onPrimary
+                        .size(48.dp)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onOpenQtyEditor
                         )
+                        .testTag("product_tile_qty_${product.id}")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = qtyInCart.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                     }
                 }
             }

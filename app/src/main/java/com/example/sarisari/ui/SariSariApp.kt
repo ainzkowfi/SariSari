@@ -154,7 +154,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
     val dailyReceiptNumbers by viewModel.dailyReceiptNumbers.collectAsStateWithLifecycle()
     val activeTicket by viewModel.activeTicket.collectAsStateWithLifecycle()
     val activeDailyTicket by viewModel.activeDailyTicket.collectAsStateWithLifecycle()
-    val recentRestocks by viewModel.recentRestocks.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val onboardingGate by viewModel.onboardingGate.collectAsStateWithLifecycle()
     val isReplayingOnboarding by viewModel.isReplayingOnboarding.collectAsStateWithLifecycle()
@@ -574,6 +573,8 @@ fun SariSariApp(viewModel: StoreViewModel) {
                             searchQuery = sellSearch,
                             onSearchChange = viewModel::setSellSearch,
                             onAddToCart = { viewModel.addToCart(it) },
+                            onDecrementFromCart = viewModel::decrementFromCart,
+                            onSetCartQty = viewModel::setCartQty,
                             onOpenCurrentSale = { showCurrentSale = true },
                             onSetFavorite = viewModel::setFavorite,
                             onOpenAddProduct = { showAddProductSheet = true },
@@ -587,7 +588,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
                         StockScreen(
                             products = products,
                             lowStockProducts = lowStock,
-                            recentRestocks = recentRestocks,
                             searchQuery = stockSearch,
                             activeFilter = stockFilter,
                             onSearchChange = viewModel::setStockSearch,
