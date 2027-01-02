@@ -68,7 +68,6 @@ import com.example.sarisari.ui.components.AlphabetIndexRail
 import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.HigCard
 import com.example.sarisari.ui.components.StatusBadge
-import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
 import com.example.ui.theme.StoreTheme
@@ -86,7 +85,6 @@ fun StockScreen(
     onFilterChange: (StockFilter) -> Unit,
     onEditProduct: (ProductEntity) -> Unit,
     onToggleFavorite: (ProductEntity) -> Unit,
-    onOpenSettings: () -> Unit,
     lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
@@ -131,18 +129,6 @@ fun StockScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            StoreTabHeader(
-                title = "Stock",
-                subtitle = "${products.size} items · ${lowStockProducts.size} low",
-                subtitleColor = if (lowStockProducts.isNotEmpty()) {
-                    StoreTheme.semantics.warningContainer
-                } else {
-                    Color.White.copy(alpha = 0.85f)
-                },
-                settingsTestTag = "stock_settings_button",
-                onOpenSettings = onOpenSettings
-            )
-
             Spacer(Modifier.height(14.dp))
 
             OutlinedTextField(

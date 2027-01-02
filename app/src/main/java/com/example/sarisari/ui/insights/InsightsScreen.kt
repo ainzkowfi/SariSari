@@ -2,7 +2,6 @@ package com.example.sarisari.ui.insights
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,13 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.sarisari.ui.DailySalesGroup
-import com.example.sarisari.ui.components.StatCard
-import com.example.sarisari.ui.components.StoreTabHeader
-import com.example.ui.theme.KpiValueStyle
+import com.example.sarisari.ui.components.SplitStatCard
+import com.example.sarisari.ui.components.SplitStatSide
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -35,7 +32,6 @@ fun InsightsScreen(
     dailySalesGroups: List<DailySalesGroup>,
     onOpenDailyTicket: (DailySalesGroup) -> Unit,
     onNoSalesDateTapped: (String) -> Unit,
-    onOpenSettings: () -> Unit,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
@@ -60,22 +56,12 @@ fun InsightsScreen(
     }
 
     Column(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomNavInset + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        StoreTabHeader(
-            title = "Insights",
-            settingsTestTag = "insights_settings_button",
-            onOpenSettings = onOpenSettings
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomNavInset + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
             // Hero Daily Sales card with 7-day sparkline
         DailySalesHeroCard(
             dailySalesCents = dailySalesCents,
@@ -85,12 +71,9 @@ fun InsightsScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Monthly & Yearly summary cards
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatCard(
+        // Combined Monthly & Yearly summary card
+        SplitStatCard(
+            left = SplitStatSide(
                 label = "Monthly Sales",
                 cents = monthlySalesCents,
                 subtitle = if (currentMonthSummary.activeDays == 1) {
@@ -101,24 +84,18 @@ fun InsightsScreen(
                 accentColor = MaterialTheme.colorScheme.onSurface,
                 icon = Icons.Rounded.CalendarMonth,
                 iconTint = MaterialTheme.colorScheme.primary,
-                valueStyle = KpiValueStyle,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("insights_monthly_sales_card")
-            )
-            StatCard(
+                testTag = "insights_monthly_sales_card"
+            ),
+            right = SplitStatSide(
                 label = "Yearly Sales",
                 cents = yearlySalesCents,
                 subtitle = "Year-to-date",
                 accentColor = StoreTheme.semantics.profit,
                 icon = Icons.Rounded.TrendingUp,
                 iconTint = StoreTheme.semantics.profit,
-                valueStyle = KpiValueStyle,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("insights_yearly_sales_card")
+                testTag = "insights_yearly_sales_card"
             )
-        }
+        )
 
         // Interactive Monthly Sales Heatmap Calendar
         MonthlySalesCalendarCard(
@@ -133,7 +110,6 @@ fun InsightsScreen(
             dailySalesGroups = dailySalesGroups,
             modifier = Modifier.fillMaxWidth()
         )
-        }
     }
 }
 

@@ -89,7 +89,6 @@ import com.example.sarisari.ui.components.EmptyState
 import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.SectionHeader
 import com.example.sarisari.ui.components.StatusBadge
-import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.insights.HottestPeriod
 import com.example.sarisari.ui.insights.buildTopHottestProducts
 import com.example.sarisari.ui.onboarding.MascotMood
@@ -101,7 +100,6 @@ import java.io.File
 
 @Composable
 fun SellScreen(
-    storeName: String,
     products: List<ProductEntity>,
     dailySalesGroups: List<DailySalesGroup> = emptyList(),
     cartLines: List<CartLine>,
@@ -113,7 +111,6 @@ fun SellScreen(
     onOpenCurrentSale: () -> Unit,
     onSetFavorite: (Long, Boolean) -> Unit,
     onOpenAddProduct: () -> Unit,
-    onOpenSettings: () -> Unit,
     lowStockThreshold: Int = 5,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
@@ -155,21 +152,11 @@ fun SellScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
         ) {
-            StoreTabHeader(
-                title = storeName,
-                settingsTestTag = "sell_settings_button",
-                onOpenSettings = onOpenSettings
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Full-width search input
             OutlinedTextField(
@@ -349,7 +336,6 @@ fun SellScreen(
                         }
                     }
                 }
-            }
             }
         }
 

@@ -1,13 +1,23 @@
 package com.example.sarisari.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -361,11 +371,20 @@ fun SectionHeader(
     }
 }
 
+private data class StoreTabHeaderTextState(
+    val tabKey: Any,
+    val title: String,
+    val subtitle: String?,
+    val subtitleColor: Color
+)
+
 @Composable
 fun StoreTabHeader(
     title: String,
     subtitle: String? = null,
     subtitleColor: Color = Color.White.copy(alpha = 0.85f),
+    watermarkIcon: ImageVector? = null,
+    tabKey: Any = title,
     settingsTestTag: String,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -383,35 +402,77 @@ fun StoreTabHeader(
                     )
                 )
             )
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 12.dp)
+            .animateContentSize(animationSpec = tween(durationMillis = 180))
     ) {
+        AnimatedContent(
+            targetState = watermarkIcon,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+                    fadeOut(animationSpec = tween(durationMillis = 120))
+            },
+            modifier = Modifier.matchParentSize(),
+            label = "headerWatermark"
+        ) { icon ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.10f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = (-8).dp, y = 12.dp)
+                            .size(96.dp)
+                            .rotate(18f)
+                    )
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 12.dp)
                 .heightIn(min = 52.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            AnimatedContent(
+                targetState = StoreTabHeaderTextState(
+                    tabKey = tabKey,
+                    title = title,
+                    subtitle = subtitle,
+                    subtitleColor = subtitleColor
+                ),
+                contentKey = { it.tabKey },
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 120)))
+                        .using(SizeTransform(clip = false))
+                },
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle != null) {
+                label = "headerText"
+            ) { state ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = subtitleColor,
+                        text = state.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (state.subtitle != null) {
+                        Text(
+                            text = state.subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = state.subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             IconButton(
@@ -424,6 +485,104 @@ fun StoreTabHeader(
                     tint = Color.White
                 )
             }
+        }
+    }
+}
+
+data class SplitStatSide(
+    val label: String,
+    val cents: Long,
+    val subtitle: String,
+    val accentColor: Color,
+    val icon: ImageVector,
+    val iconTint: Color,
+    val testTag: String? = null
+)
+
+@Composable
+fun SplitStatCard(
+    left: SplitStatSide,
+    right: SplitStatSide,
+    modifier: Modifier = Modifier
+) {
+    HigCard(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SplitStatHalf(
+                side = left,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .let { if (left.testTag != null) it.testTag(left.testTag) else it }
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight(0.80f)
+                    .background(StoreTheme.semantics.divider)
+            )
+            SplitStatHalf(
+                side = right,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .let { if (right.testTag != null) it.testTag(right.testTag) else it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitStatHalf(
+    side: SplitStatSide,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = side.icon,
+            contentDescription = null,
+            tint = side.iconTint.copy(alpha = 0.11f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 10.dp, y = 10.dp)
+                .size(78.dp)
+                .rotate(-18f)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = side.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            MoneyText(
+                cents = side.cents,
+                style = KpiValueStyle,
+                color = side.accentColor
+            )
+            Text(
+                text = side.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -20,8 +20,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -30,11 +32,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
@@ -106,6 +106,7 @@ import com.example.sarisari.ui.components.FloatingNavItem
 import com.example.sarisari.ui.components.SaleTicketDialog
 import com.example.sarisari.ui.components.SpeedDialAction
 import com.example.sarisari.ui.components.SpeedDialOverlay
+import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.components.UpdateAvailableDialog
 import com.example.sarisari.ui.insights.InsightsScreen
 import com.example.sarisari.ui.insights.StoreSettingsSheet
@@ -450,28 +451,27 @@ fun SariSariApp(viewModel: StoreViewModel) {
         displayedPendingUndo = pendingRemovedCartItem
     }
 
-    val hostView = LocalView.current
-    val useWhiteStatusBarIcons = !isCurrentSaleVisible
-    DisposableEffect(hostView, useWhiteStatusBarIcons) {
-        val window = hostView.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
-        val previousLightStatusBars = controller?.isAppearanceLightStatusBars ?: true
-        if (controller != null) {
-            controller.isAppearanceLightStatusBars = !useWhiteStatusBarIcons
-        }
-        onDispose {
-            if (controller != null) {
-                controller.isAppearanceLightStatusBars = previousLightStatusBars
-            }
-        }
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         val useNavRail = maxWidth >= 600.dp
+        val hostView = LocalView.current
+        val useWhiteStatusBarIcons = !isCurrentSaleVisible && !useNavRail
+        DisposableEffect(hostView, useWhiteStatusBarIcons) {
+            val window = hostView.context.findActivity()?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+            val previousLightStatusBars = controller?.isAppearanceLightStatusBars ?: true
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = !useWhiteStatusBarIcons
+            }
+            onDispose {
+                if (controller != null) {
+                    controller.isAppearanceLightStatusBars = previousLightStatusBars
+                }
+            }
+        }
         val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val floatingBarInset = if (isImeVisible) 16.dp else if (useNavRail) 24.dp else 112.dp
 
@@ -518,22 +518,6 @@ fun SariSariApp(viewModel: StoreViewModel) {
         )
 
         Box(modifier = Modifier.fillMaxSize()) {
-            if (!useNavRail) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .windowInsetsTopHeight(WindowInsets.statusBars)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    StoreTheme.semantics.headerGradientStart,
-                                    StoreTheme.semantics.headerGradientEnd
-                                )
-                            )
-                        )
-                )
-            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -575,93 +559,129 @@ fun SariSariApp(viewModel: StoreViewModel) {
                 val exitSlideSpec = tween<IntOffset>(durationMillis = 120, easing = FastOutLinearInEasing)
                 val exitFadeSpec = tween<Float>(durationMillis = 120, easing = FastOutLinearInEasing)
 
-                NavHost(
-                    navController = navController,
-                    startDestination = StoreTab.SELL.route,
-                    enterTransition = {
-                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
-                        slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
-                            fadeIn(animationSpec = enterFadeSpec)
-                    },
-                    exitTransition = {
-                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
-                        slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
-                            fadeOut(animationSpec = exitFadeSpec)
-                    },
-                    popEnterTransition = {
-                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
-                        slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
-                            fadeIn(animationSpec = enterFadeSpec)
-                    },
-                    popExitTransition = {
-                        val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
-                        slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
-                            fadeOut(animationSpec = exitFadeSpec)
-                    },
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clipToBounds()
+                        .fillMaxHeight()
                 ) {
-                    composable(StoreTab.SELL.route) {
-                        SellScreen(
-                            storeName = settings.storeName,
-                            products = products,
-                            dailySalesGroups = dailySalesGroups,
-                            cartLines = cartLines,
-                            searchQuery = sellSearch,
-                            onSearchChange = viewModel::setSellSearch,
-                            onAddToCart = { viewModel.addToCart(it) },
-                            onDecrementFromCart = viewModel::decrementFromCart,
-                            onSetCartQty = viewModel::setCartQty,
-                            onOpenCurrentSale = { showCurrentSale = true },
-                            onSetFavorite = viewModel::setFavorite,
-                            onOpenAddProduct = { showAddProductSheet = true },
-                            onOpenSettings = { showSettingsSheet = true },
-                            lowStockThreshold = settings.lowStockThreshold,
-                            bottomNavInset = floatingBarInset
-                        )
+                    val currentTab = StoreTab.entries.getOrElse(currentTabIndex) { StoreTab.SELL }
+                    val headerTitle = when (currentTab) {
+                        StoreTab.SELL -> settings.storeName
+                        StoreTab.STOCK -> "Stock"
+                        StoreTab.UTANG -> "Utang"
+                        StoreTab.INSIGHTS -> "Insights"
                     }
-
-                    composable(StoreTab.STOCK.route) {
-                        StockScreen(
-                            products = products,
-                            lowStockProducts = lowStock,
-                            searchQuery = stockSearch,
-                            activeFilter = stockFilter,
-                            onSearchChange = viewModel::setStockSearch,
-                            onFilterChange = viewModel::setStockFilter,
-                            onEditProduct = { editingProduct = it },
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onOpenSettings = { showSettingsSheet = true },
-                            lowStockThreshold = settings.lowStockThreshold,
-                            bottomNavInset = floatingBarInset
-                        )
+                    val headerSubtitle = when (currentTab) {
+                        StoreTab.SELL -> null
+                        StoreTab.STOCK -> "${products.size} items · ${lowStock.size} low"
+                        StoreTab.UTANG -> "$utangBadgeCount unpaid account${if (utangBadgeCount == 1) "" else "s"}"
+                        StoreTab.INSIGHTS -> null
                     }
-
-                    composable(StoreTab.UTANG.route) {
-                        UtangScreen(
-                            debtorLedgers = debtorLedgers,
-                            searchQuery = utangSearch,
-                            onSearchChange = viewModel::setUtangSearch,
-                            onRecordPayment = viewModel::recordUtangPayment,
-                            onOpenSettings = { showSettingsSheet = true },
-                            bottomNavInset = floatingBarInset
-                        )
+                    val headerSubtitleColor = if (currentTab == StoreTab.STOCK && lowStock.isNotEmpty()) {
+                        StoreTheme.semantics.warningContainer
+                    } else {
+                        Color.White.copy(alpha = 0.85f)
                     }
+                    val headerTestTag = when (currentTab) {
+                        StoreTab.SELL -> "sell_settings_button"
+                        StoreTab.STOCK -> "stock_settings_button"
+                        StoreTab.UTANG -> "utang_settings_button"
+                        StoreTab.INSIGHTS -> "insights_settings_button"
+                    }
+                    StoreTabHeader(
+                        title = headerTitle,
+                        subtitle = headerSubtitle,
+                        subtitleColor = headerSubtitleColor,
+                        watermarkIcon = currentTab.selectedIcon,
+                        tabKey = currentTab,
+                        settingsTestTag = headerTestTag,
+                        onOpenSettings = { showSettingsSheet = true }
+                    )
 
-                    composable(StoreTab.INSIGHTS.route) {
-                        InsightsScreen(
-                            dailySalesCents = dailySummary.totalSalesCents,
-                            monthlySalesCents = monthlySummary.totalSalesCents,
-                            yearlySalesCents = yearlySummary.totalSalesCents,
-                            dailySalesGroups = dailySalesGroups,
-                            onOpenDailyTicket = viewModel::openDailyTicket,
-                            onNoSalesDateTapped = { dateLabel ->
-                                viewModel.notify("No sales on $dateLabel")
-                            },
-                            onOpenSettings = { showSettingsSheet = true },
-                            bottomNavInset = floatingBarInset
-                        )
+                    NavHost(
+                        navController = navController,
+                        startDestination = StoreTab.SELL.route,
+                        enterTransition = {
+                            val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
+                            slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
+                                fadeIn(animationSpec = enterFadeSpec)
+                        },
+                        exitTransition = {
+                            val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
+                            slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
+                                fadeOut(animationSpec = exitFadeSpec)
+                        },
+                        popEnterTransition = {
+                            val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) 1 else -1
+                            slideInHorizontally(animationSpec = enterSlideSpec) { direction * axisDriftPx } +
+                                fadeIn(animationSpec = enterFadeSpec)
+                        },
+                        popExitTransition = {
+                            val direction = if (tabOrder(targetState.destination.route) >= tabOrder(initialState.destination.route)) -1 else 1
+                            slideOutHorizontally(animationSpec = exitSlideSpec) { direction * axisDriftPx } +
+                                fadeOut(animationSpec = exitFadeSpec)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clipToBounds()
+                    ) {
+                        composable(StoreTab.SELL.route) {
+                            SellScreen(
+                                products = products,
+                                dailySalesGroups = dailySalesGroups,
+                                cartLines = cartLines,
+                                searchQuery = sellSearch,
+                                onSearchChange = viewModel::setSellSearch,
+                                onAddToCart = { viewModel.addToCart(it) },
+                                onDecrementFromCart = viewModel::decrementFromCart,
+                                onSetCartQty = viewModel::setCartQty,
+                                onOpenCurrentSale = { showCurrentSale = true },
+                                onSetFavorite = viewModel::setFavorite,
+                                onOpenAddProduct = { showAddProductSheet = true },
+                                lowStockThreshold = settings.lowStockThreshold,
+                                bottomNavInset = floatingBarInset
+                            )
+                        }
+
+                        composable(StoreTab.STOCK.route) {
+                            StockScreen(
+                                products = products,
+                                lowStockProducts = lowStock,
+                                searchQuery = stockSearch,
+                                activeFilter = stockFilter,
+                                onSearchChange = viewModel::setStockSearch,
+                                onFilterChange = viewModel::setStockFilter,
+                                onEditProduct = { editingProduct = it },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                lowStockThreshold = settings.lowStockThreshold,
+                                bottomNavInset = floatingBarInset
+                            )
+                        }
+
+                        composable(StoreTab.UTANG.route) {
+                            UtangScreen(
+                                debtorLedgers = debtorLedgers,
+                                searchQuery = utangSearch,
+                                onSearchChange = viewModel::setUtangSearch,
+                                onRecordPayment = viewModel::recordUtangPayment,
+                                bottomNavInset = floatingBarInset
+                            )
+                        }
+
+                        composable(StoreTab.INSIGHTS.route) {
+                            InsightsScreen(
+                                dailySalesCents = dailySummary.totalSalesCents,
+                                monthlySalesCents = monthlySummary.totalSalesCents,
+                                yearlySalesCents = yearlySummary.totalSalesCents,
+                                dailySalesGroups = dailySalesGroups,
+                                onOpenDailyTicket = viewModel::openDailyTicket,
+                                onNoSalesDateTapped = { dateLabel ->
+                                    viewModel.notify("No sales on $dateLabel")
+                                },
+                                bottomNavInset = floatingBarInset
+                            )
+                        }
                     }
                 }
             }

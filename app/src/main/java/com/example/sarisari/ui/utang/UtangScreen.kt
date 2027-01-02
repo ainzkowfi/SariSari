@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,18 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -87,15 +81,15 @@ import com.example.sarisari.ui.components.MoneyText
 import com.example.sarisari.ui.components.PosNumericKeypad
 import com.example.sarisari.ui.components.QuickKeyAction
 import com.example.sarisari.ui.components.SectionHeader
+import com.example.sarisari.ui.components.SplitStatCard
+import com.example.sarisari.ui.components.SplitStatSide
 import com.example.sarisari.ui.components.StatusBadge
-import com.example.sarisari.ui.components.StoreTabHeader
 import com.example.sarisari.ui.components.SummaryAmountCard
 import com.example.sarisari.ui.components.applyKeypadDigit
 import com.example.sarisari.ui.components.buildPaymentQuickKeys
 import com.example.sarisari.ui.components.formatCentsForKeypad
 import com.example.sarisari.ui.onboarding.MascotMood
 import com.example.sarisari.ui.onboarding.SariSariMascotVector
-import com.example.ui.theme.KpiValueStyle
 import com.example.ui.theme.StoreTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,7 +107,6 @@ fun UtangScreen(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onRecordPayment: (debtorId: Long, debtorName: String, amountCents: Long, note: String?) -> Unit,
-    onOpenSettings: () -> Unit,
     bottomNavInset: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
@@ -150,64 +143,31 @@ fun UtangScreen(
     val paidFiltered = remember(filtered) { filtered.filter { it.isPaidOff } }
 
     Column(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
     ) {
-        StoreTabHeader(
-            title = "Utang",
-            subtitle = "$unpaidCount unpaid account${if (unpaidCount == 1) "" else "s"}",
-            settingsTestTag = "utang_settings_button",
-            onOpenSettings = onOpenSettings
+        Spacer(Modifier.height(12.dp))
+
+        SplitStatCard(
+            left = SplitStatSide(
+                label = "Total Unpaid",
+                cents = totalUnpaidCents,
+                subtitle = "$unpaidCount active account${if (unpaidCount == 1) "" else "s"}",
+                accentColor = if (totalUnpaidCents > 0L) StoreTheme.semantics.warning else StoreTheme.semantics.profit,
+                icon = Icons.Rounded.ReceiptLong,
+                iconTint = StoreTheme.semantics.warning
+            ),
+            right = SplitStatSide(
+                label = "Total Collected",
+                cents = debtorLedgers.sumOf { it.totalPaidCents },
+                subtitle = "All repayments",
+                accentColor = StoreTheme.semantics.profit,
+                icon = Icons.Rounded.CreditScore,
+                iconTint = StoreTheme.semantics.profit
+            ),
+            modifier = Modifier.testTag("utang_summary_card")
         )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(Modifier.height(12.dp))
-
-        HigCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("utang_summary_card")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                UtangSummaryHalf(
-                    label = "Total Unpaid",
-                    cents = totalUnpaidCents,
-                    subtitle = "$unpaidCount active account${if (unpaidCount == 1) "" else "s"}",
-                    accentColor = if (totalUnpaidCents > 0L) StoreTheme.semantics.warning else StoreTheme.semantics.profit,
-                    icon = Icons.Rounded.ReceiptLong,
-                    iconTint = StoreTheme.semantics.warning,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
-                Box(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .fillMaxHeight(0.80f)
-                        .background(StoreTheme.semantics.divider)
-                )
-                UtangSummaryHalf(
-                    label = "Total Collected",
-                    cents = debtorLedgers.sumOf { it.totalPaidCents },
-                    subtitle = "All repayments",
-                    accentColor = StoreTheme.semantics.profit,
-                    icon = Icons.Rounded.CreditScore,
-                    iconTint = StoreTheme.semantics.profit,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
-            }
-        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -335,7 +295,6 @@ fun UtangScreen(
                     }
                 }
             }
-        }
         }
     }
 
@@ -1186,62 +1145,6 @@ private fun PaymentLedgerRow(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = mutedColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun UtangSummaryHalf(
-    label: String,
-    cents: Long,
-    subtitle: String,
-    accentColor: Color,
-    icon: ImageVector,
-    iconTint: Color,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.clipToBounds(),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint.copy(alpha = 0.11f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 10.dp, y = 10.dp)
-                .size(78.dp)
-                .rotate(-18f)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            MoneyText(
-                cents = cents,
-                style = KpiValueStyle,
-                color = accentColor
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
