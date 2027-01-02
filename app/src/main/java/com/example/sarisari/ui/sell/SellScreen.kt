@@ -101,19 +101,19 @@ import java.io.File
 @Composable
 fun SellScreen(
     products: List<ProductEntity>,
-    dailySalesGroups: List<DailySalesGroup> = emptyList(),
     cartLines: List<CartLine>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onAddToCart: (ProductEntity) -> Unit,
-    onDecrementFromCart: (Long) -> Unit = {},
-    onSetCartQty: (ProductEntity, Int) -> Unit = { _, _ -> },
     onOpenCurrentSale: () -> Unit,
     onSetFavorite: (Long, Boolean) -> Unit,
     onOpenAddProduct: () -> Unit,
+    modifier: Modifier = Modifier,
+    dailySalesGroups: List<DailySalesGroup> = emptyList(),
+    onDecrementFromCart: (Long) -> Unit = {},
+    onSetCartQty: (ProductEntity, Int) -> Unit = { _, _ -> },
     lowStockThreshold: Int = 5,
-    bottomNavInset: Dp = 112.dp,
-    modifier: Modifier = Modifier
+    bottomNavInset: Dp = 112.dp
 ) {
     var showQuickTapSheet by remember { mutableStateOf(false) }
     var qtyDialogProduct by remember { mutableStateOf<ProductEntity?>(null) }

@@ -24,13 +24,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditScore
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.BottomSheetDefaults
@@ -107,8 +107,8 @@ fun UtangScreen(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onRecordPayment: (debtorId: Long, debtorName: String, amountCents: Long, note: String?) -> Unit,
-    bottomNavInset: Dp = 112.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomNavInset: Dp = 112.dp
 ) {
     var selectedDebtorId by remember { mutableStateOf<Long?>(null) }
     var activeFilter by remember { mutableStateOf(UtangFilter.ALL) }
@@ -155,7 +155,7 @@ fun UtangScreen(
                 cents = totalUnpaidCents,
                 subtitle = "$unpaidCount active account${if (unpaidCount == 1) "" else "s"}",
                 accentColor = if (totalUnpaidCents > 0L) StoreTheme.semantics.warning else StoreTheme.semantics.profit,
-                icon = Icons.Rounded.ReceiptLong,
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                 iconTint = StoreTheme.semantics.warning
             ),
             right = SplitStatSide(

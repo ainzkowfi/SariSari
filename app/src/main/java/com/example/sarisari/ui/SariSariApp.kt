@@ -37,10 +37,11 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Checklist
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ReceiptLong
 import android.provider.OpenableColumns
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -134,7 +134,7 @@ private enum class StoreTab(
 ) {
     SELL("sell", "Sell", Icons.Rounded.PointOfSale, Icons.Outlined.PointOfSale),
     STOCK("stock", "Stock", Icons.Rounded.Inventory2, Icons.Outlined.Inventory2),
-    UTANG("utang", "Utang", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    UTANG("utang", "Utang", Icons.AutoMirrored.Rounded.ReceiptLong, Icons.AutoMirrored.Outlined.ReceiptLong),
     INSIGHTS("insights", "Insights", Icons.Rounded.BarChart, Icons.Outlined.BarChart)
 }
 

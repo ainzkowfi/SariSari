@@ -70,6 +70,8 @@ fun SpeedDialOverlay(
     mainFabTestTag: String,
     mainFabContentDescription: String,
     bottomInset: Dp,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     endPadding: Dp = 24.dp,
     mainFabSize: Dp = 48.dp,
     mainFabShape: Shape = RoundedCornerShape(16.dp),
@@ -77,9 +79,7 @@ fun SpeedDialOverlay(
     mainFabContentColor: Color = MaterialTheme.colorScheme.onSurface,
     mainFabBorder: BorderStroke? = BorderStroke(0.5.dp, StoreTheme.semantics.divider),
     mainFabElevation: Dp = 3.dp,
-    mainFabIcon: ImageVector = Icons.Rounded.MoreHoriz,
-    onExpandedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    mainFabIcon: ImageVector = Icons.Rounded.MoreHoriz
 ) {
     BackHandler(enabled = expanded) {
         onExpandedChange(false)

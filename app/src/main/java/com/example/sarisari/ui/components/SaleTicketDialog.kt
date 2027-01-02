@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -133,13 +133,13 @@ fun SaleTicketDialog(
 private fun SaleReceiptPaper(
     storeName: String,
     ticket: SaleTicketData,
-    dailyReceiptNumber: Int? = null,
     isExportMode: Boolean,
+    modifier: Modifier = Modifier,
+    dailyReceiptNumber: Int? = null,
     isSharing: Boolean = false,
     onShareClick: (() -> Unit)? = null,
     onDismiss: () -> Unit = {},
-    onBack: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onBack: (() -> Unit)? = null
 ) {
     val sale = ticket.sale
     val dateFmt = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()) }
@@ -182,7 +182,7 @@ private fun SaleReceiptPaper(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
@@ -585,11 +585,11 @@ private fun DailySalesReceiptPaper(
     storeName: String,
     group: DailySalesGroup,
     isExportMode: Boolean,
+    modifier: Modifier = Modifier,
     isSharing: Boolean = false,
     onShareClick: (() -> Unit)? = null,
     onSelectTicket: (SaleTicketData) -> Unit = {},
-    onDismiss: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onDismiss: () -> Unit = {}
 ) {
     val ticketSurface = MaterialTheme.colorScheme.surface
     val dividerColor = StoreTheme.semantics.divider

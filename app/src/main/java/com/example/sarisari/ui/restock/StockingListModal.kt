@@ -354,9 +354,10 @@ fun StockingListModal(
                         }
 
                         DashedTicketDivider(color = StoreTheme.semantics.divider)
-                        if (isCompletedEntry && selectedEntry != null) {
+                        val completedEntry = selectedEntry?.takeIf { it.list.isCompleted }
+                        if (completedEntry != null) {
                             CompletedEntryFooter(
-                                totalCents = selectedEntry.totalEstimateCents,
+                                totalCents = completedEntry.totalEstimateCents,
                                 onReuseAsNew = { onDuplicateAsNew(activeListId) }
                             )
                         } else {

@@ -156,7 +156,7 @@ fun CurrentSaleScreen(
     val effectiveIsUtang = paymentType == PaymentType.UTANG || isShortCash
 
     val shortCents = if (isShortCash) {
-        (totalCents - (typedTenderedCents ?: 0L)).coerceAtLeast(0L)
+        (totalCents - typedTenderedCents).coerceAtLeast(0L)
     } else 0L
     val changeCents = if (paymentType == PaymentType.CASH && typedTenderedCents != null && typedTenderedCents >= totalCents) {
         typedTenderedCents - totalCents

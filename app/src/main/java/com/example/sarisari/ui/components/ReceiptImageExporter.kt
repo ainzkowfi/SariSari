@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import com.example.ui.theme.SariSariTheme
 import java.io.File
 import java.io.FileOutputStream
@@ -127,7 +128,7 @@ suspend fun captureAndShareReceiptImage(
         val bmpWidth = (width * scale).toInt().coerceAtLeast(1)
         val bmpHeight = (height * scale).toInt().coerceAtLeast(1)
 
-        bitmap = Bitmap.createBitmap(bmpWidth, bmpHeight, Bitmap.Config.ARGB_8888)
+        bitmap = createBitmap(bmpWidth, bmpHeight)
         val canvas = Canvas(bitmap)
         if (scale < 1f) {
             canvas.scale(scale, scale)
@@ -145,7 +146,7 @@ suspend fun captureAndShareReceiptImage(
         rootViewGroup.removeView(scrollContainer)
     }
 
-    val capturedBitmap = bitmap ?: return
+    val capturedBitmap = bitmap
     try {
         val outputFile = withContext(Dispatchers.IO) {
             val receiptsDir = File(context.cacheDir, "receipts").apply { mkdirs() }

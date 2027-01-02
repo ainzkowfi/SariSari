@@ -74,8 +74,8 @@ private fun formatShortDayLabel(dayKey: String, isCompact: Boolean): String {
 @Composable
 fun DailySalesProfitChart(
     points: List<DailyChartPoint>,
-    dayCount: Int = 7,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dayCount: Int = 7
 ) {
     val filledPoints = remember(points, dayCount) {
         fillMissingChartDays(points, dayCount)

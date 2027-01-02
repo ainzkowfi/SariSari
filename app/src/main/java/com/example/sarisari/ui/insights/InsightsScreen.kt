@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -32,8 +32,8 @@ fun InsightsScreen(
     dailySalesGroups: List<DailySalesGroup>,
     onOpenDailyTicket: (DailySalesGroup) -> Unit,
     onNoSalesDateTapped: (String) -> Unit,
-    bottomNavInset: Dp = 112.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomNavInset: Dp = 112.dp
 ) {
 
     val salesByDayKey = remember(dailySalesGroups) {
@@ -91,7 +91,7 @@ fun InsightsScreen(
                 cents = yearlySalesCents,
                 subtitle = "Year-to-date",
                 accentColor = StoreTheme.semantics.profit,
-                icon = Icons.Rounded.TrendingUp,
+                icon = Icons.AutoMirrored.Rounded.TrendingUp,
                 iconTint = StoreTheme.semantics.profit,
                 testTag = "insights_yearly_sales_card"
             )

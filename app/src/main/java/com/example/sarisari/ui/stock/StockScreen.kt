@@ -85,9 +85,9 @@ fun StockScreen(
     onFilterChange: (StockFilter) -> Unit,
     onEditProduct: (ProductEntity) -> Unit,
     onToggleFavorite: (ProductEntity) -> Unit,
+    modifier: Modifier = Modifier,
     lowStockThreshold: Int = 5,
-    bottomNavInset: Dp = 112.dp,
-    modifier: Modifier = Modifier
+    bottomNavInset: Dp = 112.dp
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()

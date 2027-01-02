@@ -108,6 +108,7 @@ fun HigCard(
 fun StatCard(
     label: String,
     cents: Long,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     accentColor: Color = MaterialTheme.colorScheme.onSurface,
     icon: ImageVector? = null,
@@ -116,8 +117,7 @@ fun StatCard(
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     valueStyle: TextStyle = KpiValueStyle,
     labelStyle: TextStyle = MaterialTheme.typography.labelLarge,
-    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier: Modifier = Modifier
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     HigCard(modifier = modifier) {
         Box(
@@ -270,12 +270,12 @@ fun EmptyState(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
-    illustration: (@Composable () -> Unit)? = null,
-    modifier: Modifier = Modifier
+    illustration: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier = modifier
@@ -352,8 +352,8 @@ fun EmptyState(
 @Composable
 fun SectionHeader(
     title: String,
-    trailing: (@Composable () -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -381,13 +381,13 @@ private data class StoreTabHeaderTextState(
 @Composable
 fun StoreTabHeader(
     title: String,
+    settingsTestTag: String,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleColor: Color = Color.White.copy(alpha = 0.85f),
     watermarkIcon: ImageVector? = null,
-    tabKey: Any = title,
-    settingsTestTag: String,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    tabKey: Any = title
 ) {
     val headerShape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
     Box(

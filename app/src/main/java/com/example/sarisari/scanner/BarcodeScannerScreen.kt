@@ -97,6 +97,7 @@ import java.util.concurrent.Executors
 fun BarcodeScannerOverlay(
     onBarcodeScanned: (String) -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     beepEnabled: Boolean = true,
     vibrationEnabled: Boolean = true,
     title: String = "Align barcode inside the box",
@@ -105,8 +106,7 @@ fun BarcodeScannerOverlay(
     lowStockThreshold: Int = 5,
     isRestockMode: Boolean = false,
     onQuantityChange: (Int) -> Unit = {},
-    onConfirmRestock: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onConfirmRestock: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
